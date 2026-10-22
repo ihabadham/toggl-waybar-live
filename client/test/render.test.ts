@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { transformSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import { renderWaybar } from "../src/render.js";
@@ -26,6 +29,79 @@ function rendererState(overrides: Partial<RendererState> = {}): RendererState {
 }
 
 describe("Waybar rendering", () => {
+  it("keeps ticking without allocating a formatter for every unchanged start time", () => {
+    const state = rendererState({ entryStart: "2026-08-27T11:58:00Z" });
+    const DateTimeFormat = Intl.DateTimeFormat;
+    let allocations = 0;
+    Intl.DateTimeFormat = new Proxy(DateTimeFormat, {
+      construct(target, arguments_) {
+        allocations += 1;
+        return Reflect.construct(target, arguments_);
+      },
+    });
+    try {
+      let output = renderWaybar(state, generatedAt, { labelMaxChars: 12 });
+      for (let seconds = 1; seconds < 1_000; seconds += 1) {
+        output = renderWaybar(
+          state,
+          new Date(Date.parse(generatedAt) + seconds * 1_000).toISOString(),
+          { labelMaxChars: 12 },
+        );
+      }
+
+      expect(plainMarkup(output.text)).toContain("00:18:39");
+      expect(plainMarkup(output.tooltip)).toContain("Today     01:40:24");
+      expect(allocations).toBe(1);
+    } finally {
+      Intl.DateTimeFormat = DateTimeFormat;
+    }
+  });
+
+  it("refreshes the start label for new entries, the date boundary, and timezone changes", () => {
+    const source = readFileSync(new URL("../src/render.ts", import.meta.url), "utf8");
+    const { code } = transformSync(source, { loader: "ts", format: "esm", target: "node22" });
+    const moduleUrl = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+    const output = execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+          const { renderWaybar } = await import(${JSON.stringify(moduleUrl)});
+          const state = ${JSON.stringify(rendererState())};
+          const cases = [
+            ["UTC", "2026-08-27T10:36:15Z", "2026-08-28T10:36:14Z"],
+            ["UTC", "2026-08-27T10:36:15Z", "2026-08-28T10:36:15Z"],
+            ["UTC", "2026-08-27T10:36:15Z", "2026-08-28T10:36:14Z"],
+            ["UTC", "2026-08-27T11:00:00Z", "2026-08-27T12:00:00Z"],
+            ["Asia/Kolkata", "2026-08-27T11:00:00Z", "2026-08-27T12:00:00Z"],
+            ["UTC", "2026-08-27T11:00:00Z", "2026-08-27T12:00:00Z"],
+            ["America/New_York", "2026-03-08T06:30:00Z", "2026-03-08T06:45:00Z"],
+            ["America/New_York", "2026-03-08T07:30:00Z", "2026-03-08T07:45:00Z"],
+          ];
+          const labels = cases.map(([timezone, entryStart, now]) => {
+            process.env.TZ = timezone;
+            const { tooltip } = renderWaybar({ ...state, entryStart }, now, { labelMaxChars: 12 });
+            return tooltip.replaceAll(/<[^>]+>/g, "").match(/Started\\s+([^\\n]+)/)[1];
+          });
+          process.stdout.write(JSON.stringify(labels));
+        `,
+      ],
+      { encoding: "utf8", env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" } },
+    );
+
+    expect(JSON.parse(output)).toEqual([
+      "10:36 AM",
+      "Aug 27, 10:36 AM",
+      "10:36 AM",
+      "11:00 AM",
+      "4:30 PM",
+      "11:00 AM",
+      "1:30 AM",
+      "3:30 AM",
+    ]);
+  });
+
   it("renders a compact connected timer with 12-character truncation", () => {
     const output = renderWaybar(rendererState(), generatedAt, { labelMaxChars: 12 });
 
