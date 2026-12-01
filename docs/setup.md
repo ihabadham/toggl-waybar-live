@@ -245,7 +245,7 @@ controls](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/
 
 ### Previous months and daily averages
 
-Click **This Month → Previous months** to reveal the two completed calendar months,
+Click the **This Month** card to reveal the two completed calendar months,
 with a total and average per tracked day for each. Click again to collapse it.
 Today and month history share the detail area; opening one closes the other, and reopening the drawer starts with both collapsed.
 

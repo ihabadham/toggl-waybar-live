@@ -300,17 +300,16 @@
               :halign "start"
               :show-truncated false
               :text "TODAY")
-            (box :class "today-value-row" :space-evenly false
-              (label
-                :class "glance-value today"
-                :halign "start"
-                :show-truncated false
-                :text {toggl_view.today})
-              (label
-                :class "entry-count"
-                :halign "start"
-                :show-truncated false
-                :text {toggl_view.todayEntryCountLabel})))
+            (label
+              :class "glance-value today"
+              :halign "start"
+              :show-truncated false
+              :text {toggl_view.today})
+            (label
+              :class "entry-count"
+              :halign "start"
+              :show-truncated false
+              :text {toggl_view.todayEntryCountLabel}))
           (label
             :class "chevron"
             :halign "end"
@@ -348,17 +347,21 @@
         :timeout "2s"
         :tooltip "Show the previous two completed months"
         :onclick "${EWW_CMD} update month_history_expanded=${month_history_expanded ? false : true} today_expanded=false"
-        (box :orientation "vertical" :space-evenly false
-          (label :class "glance-label" :halign "start" :show-truncated false :text "THIS MONTH")
-          (label :class "glance-value period" :halign "start" :show-truncated false :text {toggl_view.month.value})
-          (label :class "period-average" :halign "start" :show-truncated false
-            :tooltip "Average per tracked day · completed entries"
-            :text {toggl_view.monthAverage})
-          (revealer :reveal {toggl_view.month.cue != ""} :transition "none"
-            (label :class "period-cue" :halign "start" :show-truncated false :text {toggl_view.month.cue}))
-          (box :class "history-affordance" :space-evenly false
-            (label :halign "start" :hexpand true :show-truncated false :text "Previous months")
-            (label :halign "end" :show-truncated false :text {month_history_expanded ? "⌃" : "⌄"})))))
+        ; Same anatomy and disclosure chevron as Today, so the cards share a height.
+        (box :space-evenly false
+          (box :orientation "vertical" :space-evenly false :hexpand true
+            (label :class "glance-label" :halign "start" :show-truncated false :text "THIS MONTH")
+            (label :class "glance-value period" :halign "start" :show-truncated false :text {toggl_view.month.value})
+            (label :class "period-average" :halign "start" :show-truncated false
+              :tooltip "Average per tracked day · completed entries"
+              :text {toggl_view.monthAverage})
+            (revealer :reveal {toggl_view.month.cue != ""} :transition "none"
+              (label :class "period-cue" :halign "start" :show-truncated false :text {toggl_view.month.cue})))
+          (label
+            :class "chevron"
+            :halign "end"
+            :show-truncated false
+            :text {month_history_expanded ? "⌃" : "⌄"}))))
     (revealer
       :reveal month_history_expanded
       :transition "slidedown"
