@@ -321,9 +321,6 @@ scrollbar slider:active {
   letter-spacing: 1.2px;
 }
 
-.today-value-row {
-  margin-top: 5px;
-}
 
 .glance-value {
   color: $primary;
@@ -332,10 +329,9 @@ scrollbar slider:active {
 }
 
 .entry-count {
-  margin-left: 8px;
+  margin-top: 4px;
   color: $muted;
   font-size: 10px;
-  font-weight: 600;
 }
 
 .chevron {
@@ -434,12 +430,6 @@ scrollbar slider:active {
 .period-average {
   margin-top: 4px;
   color: $muted;
-  font-size: 10px;
-}
-
-.history-affordance {
-  margin-top: 9px;
-  color: $primary;
   font-size: 10px;
 }
 
