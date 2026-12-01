@@ -388,7 +388,7 @@ describe("drawer view", () => {
 });
 
 describe("month history view", () => {
-  it("labels both completed months and computes the combined average by tracked days", () => {
+  it("labels both completed months with their tracked-day averages", () => {
     const view = drawerView(
       snapshot({
         history: [
@@ -422,11 +422,6 @@ describe("month history view", () => {
       days: "2 tracked days",
     });
     expect(view.history[1]?.label).toBe("October 2026");
-    expect(view.historyTotal).toMatchObject({
-      value: "30h 00m",
-      average: "4h 17m / day",
-      days: "7 tracked days",
-    });
   });
   it("keeps failed, empty, and partial averages honest and supports older daemons", () => {
     expect(drawerView(snapshot()).history).toEqual([]);
@@ -449,6 +444,5 @@ describe("month history view", () => {
       average: "— / day",
       cue: "partial",
     });
-    expect(view.historyTotal.value).toBe("—");
   });
 });

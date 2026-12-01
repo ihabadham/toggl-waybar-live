@@ -96,7 +96,10 @@ function failureMessage(command: string, result: DrawerCommandResult): string {
   return detail.length > 0 ? detail : `${command} exited with status ${result.exitCode}`;
 }
 
-function ewwScreenIndex(stdout: string, requestedOutput: string | null): string | null {
+function ewwScreen(
+  stdout: string,
+  requestedOutput: string | null,
+): { index: string; name: string } | null {
   try {
     const outputs: unknown = JSON.parse(stdout);
     if (!Array.isArray(outputs)) {
@@ -118,7 +121,46 @@ function ewwScreenIndex(stdout: string, requestedOutput: string | null): string 
       requestedOutput === null
         ? activeOutputs.findIndex((output) => output.focused)
         : activeOutputs.findIndex((output) => output.name === requestedOutput);
-    return index === -1 ? null : String(index);
+    const output = activeOutputs[index];
+    return output === undefined ? null : { index: String(index), name: output.name };
+  } catch {
+    return null;
+  }
+}
+
+// Layer surfaces that do not ignore exclusive zones start below Waybar, so a
+// 100%-height drawer would run past the bottom edge. The visible workspace's
+// rectangle is the output's usable area, which bounds the drawer exactly.
+function usableAreaSize(stdout: string, outputName: string): string | null {
+  try {
+    const workspaces: unknown = JSON.parse(stdout);
+    if (!Array.isArray(workspaces)) {
+      return null;
+    }
+    for (const workspace of workspaces) {
+      if (
+        typeof workspace !== "object" ||
+        workspace === null ||
+        workspace.output !== outputName ||
+        workspace.visible !== true
+      ) {
+        continue;
+      }
+      const rect: unknown = workspace.rect;
+      if (typeof rect !== "object" || rect === null) {
+        return null;
+      }
+      const { width, height } = rect as { width?: unknown; height?: unknown };
+      return typeof width === "number" &&
+        typeof height === "number" &&
+        Number.isInteger(width) &&
+        Number.isInteger(height) &&
+        width > 0 &&
+        height > 0
+        ? `${width}x${height}`
+        : null;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -206,7 +248,7 @@ export async function runDrawerController(
       writeError(`Unable to inspect active Sway outputs: ${failureMessage("swaymsg", outputs)}\n`);
       return 1;
     }
-    const screen = ewwScreenIndex(outputs.stdout, parsed.output);
+    const screen = ewwScreen(outputs.stdout, parsed.output);
     if (screen === null) {
       writeError(
         parsed.output === null
@@ -229,7 +271,23 @@ export async function runDrawerController(
       return 1;
     }
 
-    const opened = await eww("open", drawerName, "--id", drawerName, "--screen", screen);
+    // Without a usable area the drawer keeps its full-output geometry.
+    let size: string | null = null;
+    try {
+      const workspaces = await sway("-t", "get_workspaces", "--raw");
+      size = workspaces.exitCode === 0 ? usableAreaSize(workspaces.stdout, screen.name) : null;
+    } catch {
+      size = null;
+    }
+    const opened = await eww(
+      "open",
+      drawerName,
+      "--id",
+      drawerName,
+      "--screen",
+      screen.index,
+      ...(size === null ? [] : ["--size", size]),
+    );
     if (opened.exitCode !== 0) {
       writeError(`Unable to open the Toggl drawer: ${failureMessage("eww", opened)}\n`);
       return 1;

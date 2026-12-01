@@ -209,26 +209,27 @@ window {
 }
 
 .lower-content {
-  padding-right: 7px;
-  padding-bottom: 3px;
+  padding-right: 10px;
+  padding-bottom: 12px;
 }
 
 scrollbar {
-  min-width: 6px;
+  min-width: 8px;
   border: 0;
   background-color: transparent;
 }
 
 scrollbar slider {
-  min-width: 4px;
-  min-height: 28px;
+  min-width: 6px;
+  min-height: 40px;
   border: 0;
   border-radius: 999px;
-  background-color: rgba(213, 143, 171, 0.22);
+  background-color: rgba(213, 143, 171, 0.32);
 }
 
-scrollbar slider:hover {
-  background-color: rgba(213, 143, 171, 0.38);
+scrollbar slider:hover,
+scrollbar slider:active {
+  background-color: rgba(213, 143, 171, 0.5);
 }
 
 .section-heading {
