@@ -1,0 +1,191 @@
+import type { NormalizedEntry, RelayMessage } from "@toggl-waybar-live/shared";
+import { DateTime } from "luxon";
+import type { ControlMonthProjection } from "./control-protocol.js";
+import { instantBelongsToMonth, type MonthWindow, monthWindowAt } from "./month-window.js";
+import type { ApiResult, RichTogglEntry } from "./toggl-api.js";
+import type { CoordinatorRequestScheduler } from "./toggl-request-scheduler.js";
+
+const refreshIntervalMilliseconds = 60 * 60 * 1_000;
+
+export function previousMonthWindows(now: Date, timezone: string): MonthWindow[] {
+  const month = DateTime.fromJSDate(now, { zone: timezone }).startOf("month");
+  return [1, 2].map((offset) =>
+    monthWindowAt(month.minus({ months: offset }).toJSDate(), timezone),
+  );
+}
+
+export function dailyAverage(
+  entries: Iterable<NormalizedEntry>,
+  timezone: string,
+): { trackedDays: number; averageDailySeconds: number | null } {
+  const dates = new Set<string>();
+  let seconds = 0;
+  for (const entry of entries) {
+    if (entry.stop === null) continue;
+    const duration =
+      entry.durationSeconds ??
+      Math.max(0, (Date.parse(entry.stop) - Date.parse(entry.start)) / 1_000);
+    seconds += duration;
+    dates.add(DateTime.fromISO(entry.start, { setZone: true }).setZone(timezone).toISODate() ?? "");
+  }
+  return {
+    trackedDays: dates.size,
+    averageDailySeconds: dates.size === 0 ? 0 : seconds / dates.size,
+  };
+}
+
+interface CachedMonth {
+  window: MonthWindow;
+  entries: Map<string, NormalizedEntry>;
+  availability: ControlMonthProjection["availability"];
+  partial: boolean;
+  synchronizedAt: string | null;
+  attemptedAt: number | null;
+  pendingChanges: Extract<RelayMessage, { type: "entry.changed" }>["change"][] | null;
+}
+
+interface MonthHistoryOptions {
+  timezone: string;
+  now: () => Date;
+  fetchMonth: (window: MonthWindow) => Promise<ApiResult<RichTogglEntry[]>>;
+  scheduler: CoordinatorRequestScheduler;
+  allowsRequest: () => boolean;
+  recordQuota: (result: ApiResult<unknown>) => void;
+  publish: () => void;
+}
+
+export class MonthHistory {
+  private readonly months = new Map<string, CachedMonth>();
+  private refreshing: Promise<void> | null = null;
+
+  constructor(private readonly options: MonthHistoryOptions) {}
+
+  private currentMonths(): CachedMonth[] {
+    const windows = previousMonthWindows(this.options.now(), this.options.timezone);
+    for (const key of this.months.keys()) {
+      if (!windows.some((window) => window.monthKey === key)) this.months.delete(key);
+    }
+    return windows.map((window) => {
+      let month = this.months.get(window.monthKey);
+      if (!month) {
+        month = {
+          window,
+          entries: new Map(),
+          availability: "unavailable",
+          partial: false,
+          synchronizedAt: null,
+          attemptedAt: null,
+          pendingChanges: null,
+        };
+        this.months.set(window.monthKey, month);
+      }
+      return month;
+    });
+  }
+
+  snapshot(): ControlMonthProjection[] {
+    return this.currentMonths().map((month) => {
+      let completedSeconds = 0;
+      for (const entry of month.entries.values()) {
+        if (entry.stop !== null) {
+          completedSeconds +=
+            entry.durationSeconds ??
+            Math.max(0, (Date.parse(entry.stop) - Date.parse(entry.start)) / 1_000);
+        }
+      }
+      const average = dailyAverage(month.entries.values(), this.options.timezone);
+      const expired =
+        month.synchronizedAt !== null &&
+        this.options.now().getTime() - Date.parse(month.synchronizedAt) >=
+          refreshIntervalMilliseconds;
+      return {
+        availability: month.availability === "ready" && expired ? "stale" : month.availability,
+        partial: month.partial,
+        key: month.window.monthKey,
+        completedSeconds,
+        currentContributes: false,
+        synchronizedAt: month.synchronizedAt,
+        trackedDays: average.trackedDays,
+        averageDailySeconds: month.partial ? null : average.averageDailySeconds,
+      };
+    });
+  }
+
+  refresh(): Promise<void> {
+    if (this.refreshing) return this.refreshing;
+    this.refreshing = this.refreshMonths().finally(() => {
+      this.refreshing = null;
+    });
+    return this.refreshing;
+  }
+
+  private async refreshMonths(): Promise<void> {
+    for (const month of this.currentMonths()) {
+      const due = () =>
+        this.months.get(month.window.monthKey) === month &&
+        previousMonthWindows(this.options.now(), this.options.timezone).some(
+          (w) => w.monthKey === month.window.monthKey,
+        ) &&
+        (month.attemptedAt === null ||
+          this.options.now().getTime() - month.attemptedAt >= refreshIntervalMilliseconds) &&
+        this.options.allowsRequest();
+      if (!due()) continue;
+      try {
+        const scheduled = await this.options.scheduler.runBackground(async () => {
+          month.attemptedAt = this.options.now().getTime();
+          month.pendingChanges = [];
+          return this.options.fetchMonth(month.window);
+        }, due);
+        if (scheduled.status === "skipped") continue;
+        const result = scheduled.value;
+        this.options.recordQuota(result);
+        if (!result.ok) {
+          month.availability = month.synchronizedAt === null ? "unavailable" : "stale";
+        } else {
+          month.entries = new Map(
+            result.data
+              .filter((e) => instantBelongsToMonth(e.start, month.window))
+              .map((e) => [e.id, e]),
+          );
+          for (const change of month.pendingChanges ?? []) {
+            this.applyChange(month, change);
+          }
+          month.partial = result.data.length >= 1_000;
+          month.availability = "ready";
+          month.synchronizedAt = this.options.now().toISOString();
+        }
+      } catch {
+        month.availability = month.synchronizedAt === null ? "unavailable" : "stale";
+      } finally {
+        month.pendingChanges = null;
+      }
+      this.options.publish();
+    }
+  }
+
+  private applyChange(
+    month: CachedMonth,
+    change: Extract<RelayMessage, { type: "entry.changed" }>["change"],
+  ): void {
+    const { action, entry } = change;
+    const existing = month.entries.get(entry.id);
+    if (action !== "deleted" && entry.stop === null && existing?.stop != null) return;
+    month.entries.delete(entry.id);
+    if (action !== "deleted" && instantBelongsToMonth(entry.start, month.window)) {
+      month.entries.set(entry.id, entry);
+    }
+  }
+
+  applyRelay(message: RelayMessage): void {
+    if (message.type !== "entry.changed") return;
+    for (const month of this.currentMonths()) {
+      const { action, entry } = message.change;
+      const known = month.entries.has(entry.id);
+      const belongs = action !== "deleted" && instantBelongsToMonth(entry.start, month.window);
+      month.pendingChanges?.push(message.change);
+      if (!known && !belongs && action !== "deleted") continue;
+      this.applyChange(month, message.change);
+      if (month.synchronizedAt !== null) month.availability = "stale";
+    }
+  }
+}

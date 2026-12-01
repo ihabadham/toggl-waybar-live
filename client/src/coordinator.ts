@@ -12,6 +12,7 @@ import {
   chronologicalTodayEntries,
 } from "./control-snapshot.js";
 import { type DayWindow, dayWindowAt } from "./day-window.js";
+import { dailyAverage, MonthHistory } from "./month-history.js";
 import {
   advanceMonth,
   applyMonthEntry,
@@ -182,6 +183,7 @@ export class ClientCoordinator {
   private monthRefreshRequested = true;
   private monthRevision = 0;
   private monthState: MonthState;
+  private readonly history: MonthHistory;
   private mutationActive = false;
   private mutationEpoch = 0;
   private mutationTail: Promise<void> = Promise.resolve();
@@ -206,6 +208,15 @@ export class ClientCoordinator {
     const now = this.now();
     this.state = options.initialState ?? createState(this.window(now).dayKey);
     this.monthState = options.initialMonthState ?? createMonthState(this.periodWindow(now));
+    this.history = new MonthHistory({
+      timezone: options.timezone,
+      now: () => this.now(),
+      fetchMonth: (window) => this.api.fetchMonth(window),
+      scheduler: options.requestScheduler,
+      allowsRequest: () => this.quotaAllowsRequest(),
+      recordQuota: (result) => this.recordQuota(result),
+      publish: () => this.commit(this.state),
+    });
   }
 
   snapshot(): ControlSnapshot {
@@ -239,7 +250,9 @@ export class ClientCoordinator {
       timezone: this.options.timezone,
       completedTodaySeconds: completedSeconds(this.state.entries),
       currentContributesToToday: this.state.currentContributesToToday,
+      history: this.history.snapshot(),
       month: {
+        ...this.periodAverage((start) => instantBelongsToMonth(start, monthWindow)),
         availability: this.monthState.availability,
         partial: this.monthState.partial,
         key: this.monthState.monthKey,
@@ -251,6 +264,7 @@ export class ClientCoordinator {
         synchronizedAt: this.monthState.synchronizedAt,
       },
       week: {
+        ...this.periodAverage((start) => instantBelongsToWeek(start, monthWindow)),
         availability: this.monthState.availability,
         partial: this.monthState.partial,
         key: monthWindow.weekKey,
@@ -341,6 +355,7 @@ export class ClientCoordinator {
   }
 
   applyRelay(message: RelayMessage): void {
+    this.history.applyRelay(message);
     const window = this.window(this.now());
     if (message.type === "snapshot") {
       const cursor = relayCursor(message);
@@ -560,6 +575,21 @@ export class ClientCoordinator {
     this.updateMonthState(reconciledMonth);
     this.commit(this.state);
     return "completed";
+  }
+
+  refreshHistory(): Promise<void> {
+    return this.history.refresh();
+  }
+
+  private periodAverage(includes: (start: string) => boolean) {
+    const average = dailyAverage(
+      [...this.monthState.entries.values()].filter((entry) => includes(entry.start)),
+      this.options.timezone,
+    );
+    return {
+      ...average,
+      averageDailySeconds: this.monthState.partial ? null : average.averageDailySeconds,
+    };
   }
 
   async drain(): Promise<void> {

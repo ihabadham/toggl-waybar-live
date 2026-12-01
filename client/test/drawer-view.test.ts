@@ -386,3 +386,69 @@ describe("drawer view", () => {
     });
   });
 });
+
+describe("month history view", () => {
+  it("labels both completed months and computes the combined average by tracked days", () => {
+    const view = drawerView(
+      snapshot({
+        history: [
+          {
+            availability: "ready",
+            partial: false,
+            key: "2026-11",
+            completedSeconds: 36_000,
+            currentContributes: false,
+            synchronizedAt: "2026-12-01T00:00:00Z",
+            trackedDays: 2,
+            averageDailySeconds: 18_000,
+          },
+          {
+            availability: "ready",
+            partial: false,
+            key: "2026-10",
+            completedSeconds: 72_000,
+            currentContributes: false,
+            synchronizedAt: "2026-12-01T00:00:00Z",
+            trackedDays: 5,
+            averageDailySeconds: 14_400,
+          },
+        ],
+      }),
+    );
+    expect(view.history[0]).toMatchObject({
+      label: "November 2026",
+      value: "10h 00m",
+      average: "5h 00m / day",
+      days: "2 tracked days",
+    });
+    expect(view.history[1]?.label).toBe("October 2026");
+    expect(view.historyTotal).toMatchObject({
+      value: "30h 00m",
+      average: "4h 17m / day",
+      days: "7 tracked days",
+    });
+  });
+  it("keeps failed, empty, and partial averages honest and supports older daemons", () => {
+    expect(drawerView(snapshot()).history).toEqual([]);
+    expect(drawerView(snapshot()).monthAverage).toBe("— / day");
+    const history = [
+      {
+        availability: "ready" as const,
+        partial: true,
+        key: "2026-11",
+        completedSeconds: 36_000,
+        currentContributes: false,
+        synchronizedAt: "2026-12-01T00:00:00Z",
+        trackedDays: 2,
+        averageDailySeconds: null,
+      },
+    ];
+    const view = drawerView(snapshot({ history }));
+    expect(view.history[0]).toMatchObject({
+      value: "≥ 10h 00m",
+      average: "— / day",
+      cue: "partial",
+    });
+    expect(view.historyTotal.value).toBe("—");
+  });
+});

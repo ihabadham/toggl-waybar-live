@@ -244,7 +244,7 @@ for action_first_fragment in \
   ':reveal {jq(toggl_view, ".current == null and .status != \"idle\"")}' \
   ':text "STATE UNAVAILABLE"' \
   ':text "QUICK RESUME"' \
-  ':onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true}"' \
+  ':onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true} month_history_expanded=false"' \
   ':reveal today_expanded' \
   ':transition "slidedown"' \
   ':vscroll true' \
