@@ -6,7 +6,7 @@
 (defvar month_history_expanded false)
 
 (deflisten toggl_view
-  :initial "{\"version\":1,\"status\":\"offline\",\"connection\":\"offline\",\"confidence\":\"uncertain\",\"current\":null,\"today\":\"00:00:00\",\"todayEntryCount\":0,\"todayEntryCountLabel\":\"0 entries\",\"todayEntries\":[],\"todayEntriesOmitted\":0,\"todayEntriesOmittedLabel\":\"\",\"week\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"month\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"pending\":null,\"error\":\"Toggl daemon unavailable\",\"presets\":[],\"monthAverage\":\"— / day\",\"weekAverage\":\"— / day\",\"history\":[],\"historyTotal\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\",\"label\":\"Two-month total\",\"average\":\"— / day\",\"days\":\"Waiting for sync\"}}"
+  :initial "{\"version\":1,\"status\":\"offline\",\"connection\":\"offline\",\"confidence\":\"uncertain\",\"current\":null,\"today\":\"00:00:00\",\"todayEntryCount\":0,\"todayEntryCountLabel\":\"0 entries\",\"todayEntries\":[],\"todayEntriesOmitted\":0,\"todayEntriesOmittedLabel\":\"\",\"week\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"month\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"pending\":null,\"error\":\"Toggl daemon unavailable\",\"presets\":[],\"monthAverage\":\"— / day\",\"weekAverage\":\"— / day\",\"history\":[]}"
   `"__TOGGL_WAYBAR_EXECUTABLE__" watch`)
 
 ; Eww #1451 can lose :visible updates while the drawer is closed. Non-animated
@@ -372,7 +372,6 @@
         (box :orientation "vertical" :space-evenly false
           (for month in {toggl_view.history}
             (history-month-row :month month)))
-        (history-month-row :month {toggl_view.historyTotal})
         (label :class "history-note" :halign "start" :show-truncated false :wrap true
           :text "Daily averages use days with tracked time, including weekends. Running timers are excluded.")))
     (revealer
@@ -426,8 +425,8 @@
         :class "lower-content"
         :orientation "vertical"
         :space-evenly false
-        (glance-and-history)
-        (quick-resume)))))
+        (quick-resume)
+        (glance-and-history)))))
 
 (defwindow toggl-drawer
   :geometry (geometry

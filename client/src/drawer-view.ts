@@ -49,7 +49,6 @@ export interface DrawerView {
   monthAverage: string;
   weekAverage: string;
   history: DrawerHistoryMonth[];
-  historyTotal: DrawerHistoryMonth;
   confidence: ControlSnapshot["confidence"];
   connection: ControlSnapshot["connection"];
   current: DrawerCurrent | null;
@@ -189,33 +188,6 @@ function historyView(history: ControlMonthProjection[]): DrawerHistoryMonth[] {
   }));
 }
 
-function historyTotal(history: ControlMonthProjection[]): DrawerHistoryMonth {
-  const ready = history.length === 2 && history.every((p) => p.availability !== "unavailable");
-  const days = history.reduce((sum, period) => sum + (period.trackedDays ?? 0), 0);
-  const seconds = history.reduce((sum, period) => sum + period.completedSeconds, 0);
-  const partial = history.some((p) => p.partial);
-  const period: ControlMonthProjection = {
-    availability: !ready
-      ? "unavailable"
-      : history.some((p) => p.availability === "stale")
-        ? "stale"
-        : "ready",
-    partial,
-    key: null,
-    completedSeconds: seconds,
-    currentContributes: false,
-    synchronizedAt: null,
-    trackedDays: days,
-    averageDailySeconds: !ready || partial ? null : days === 0 ? 0 : seconds / days,
-  };
-  return {
-    ...periodView(period, 0),
-    label: "Two-month total",
-    average: averageLabel(period),
-    days: ready ? `${days} tracked days` : "Waiting for sync",
-  };
-}
-
 function omittedEntriesLabel(count: number): string {
   if (count === 0) {
     return "";
@@ -251,7 +223,6 @@ export function drawerView(snapshot: ControlSnapshot, now = new Date().toISOStri
     monthAverage: averageLabel(snapshot.month),
     weekAverage: averageLabel(snapshot.week),
     history: historyView(snapshot.history ?? []),
-    historyTotal: historyTotal(snapshot.history ?? []),
     version: 1,
     status: snapshot.status,
     connection: snapshot.connection,
