@@ -241,3 +241,24 @@ flow](https://developers.cloudflare.com/workers/ci-cd/builds/) and [build
 configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).
 The production-only branch setting follows Cloudflare's [build branch
 controls](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/).
+
+
+### Previous months and daily averages
+
+Click **This Month → Previous months** to reveal the two completed calendar months,
+with a total and average per tracked day for each, plus a combined summary. Click
+again to collapse it. Today and month history share the detail area; opening one
+closes the other, and reopening the drawer starts with both collapsed.
+
+Week and month cards also show the average per tracked day. Averages follow
+[Toggl Track Reports](https://support.toggl.com/en-us/article/summary-report-1emjk2m/):
+completed duration divided by distinct entry start dates in the configured timezone,
+including tracked weekends. A running timer contributes to the live current-period
+total, but joins the average after it stops. The combined average uses the total
+tracked days across both months, rather than averaging the two monthly averages.
+
+Historical reads run in the background at most once per month per hour, through
+the same quota gate and scheduler as other reads. Expanding the drawer makes no
+network requests. A failed refresh keeps cached values with a stale cue; unavailable
+months display a dash. Lists reaching the 1,000-entry limit display partial totals
+and omit the average, because incomplete data cannot establish a complete average.

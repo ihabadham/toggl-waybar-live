@@ -39,7 +39,17 @@ export interface DrawerPeriod {
   value: string;
 }
 
+export interface DrawerHistoryMonth extends DrawerPeriod {
+  label: string;
+  average: string;
+  days: string;
+}
+
 export interface DrawerView {
+  monthAverage: string;
+  weekAverage: string;
+  history: DrawerHistoryMonth[];
+  historyTotal: DrawerHistoryMonth;
   confidence: ControlSnapshot["confidence"];
   connection: ControlSnapshot["connection"];
   current: DrawerCurrent | null;
@@ -151,6 +161,61 @@ function periodView(
   };
 }
 
+function averageLabel(period: ControlMonthProjection | ControlWeekProjection | undefined): string {
+  return period === undefined ||
+    period.availability === "unavailable" ||
+    period.partial ||
+    period.averageDailySeconds == null
+    ? "— / day"
+    : `${formatMonthDuration(period.averageDailySeconds)} / day`;
+}
+
+function historyView(history: ControlMonthProjection[]): DrawerHistoryMonth[] {
+  return history.map((period) => ({
+    ...periodView(period, 0),
+    label:
+      period.key === null
+        ? "Previous month"
+        : new Intl.DateTimeFormat("en-US", {
+            month: "long",
+            year: "numeric",
+            timeZone: "UTC",
+          }).format(new Date(`${period.key}-01T00:00:00Z`)),
+    average: averageLabel(period),
+    days:
+      period.availability === "unavailable"
+        ? "Waiting for sync"
+        : `${period.trackedDays ?? 0} tracked ${(period.trackedDays ?? 0) === 1 ? "day" : "days"}`,
+  }));
+}
+
+function historyTotal(history: ControlMonthProjection[]): DrawerHistoryMonth {
+  const ready = history.length === 2 && history.every((p) => p.availability !== "unavailable");
+  const days = history.reduce((sum, period) => sum + (period.trackedDays ?? 0), 0);
+  const seconds = history.reduce((sum, period) => sum + period.completedSeconds, 0);
+  const partial = history.some((p) => p.partial);
+  const period: ControlMonthProjection = {
+    availability: !ready
+      ? "unavailable"
+      : history.some((p) => p.availability === "stale")
+        ? "stale"
+        : "ready",
+    partial,
+    key: null,
+    completedSeconds: seconds,
+    currentContributes: false,
+    synchronizedAt: null,
+    trackedDays: days,
+    averageDailySeconds: !ready || partial ? null : days === 0 ? 0 : seconds / days,
+  };
+  return {
+    ...periodView(period, 0),
+    label: "Two-month total",
+    average: averageLabel(period),
+    days: ready ? `${days} tracked days` : "Waiting for sync",
+  };
+}
+
 function omittedEntriesLabel(count: number): string {
   if (count === 0) {
     return "";
@@ -183,6 +248,10 @@ export function drawerView(snapshot: ControlSnapshot, now = new Date().toISOStri
   });
 
   return {
+    monthAverage: averageLabel(snapshot.month),
+    weekAverage: averageLabel(snapshot.week),
+    history: historyView(snapshot.history ?? []),
+    historyTotal: historyTotal(snapshot.history ?? []),
     version: 1,
     status: snapshot.status,
     connection: snapshot.connection,

@@ -87,7 +87,7 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false"),
+        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
       },
       {
         command: "eww",
@@ -124,7 +124,9 @@ describe("drawer controller", () => {
       command: "swaymsg",
       arguments: ["-t", "get_outputs", "--raw"],
     });
-    expect(calls[1]?.arguments).toEqual(ewwArguments("update", "today_expanded=false"));
+    expect(calls[1]?.arguments).toEqual(
+      ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
+    );
     expect(calls[2]?.arguments).toEqual(
       ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "1"),
     );
@@ -153,7 +155,7 @@ describe("drawer controller", () => {
     });
     expect(calls[1]).toEqual({
       command: "/home/test/.local/bin/eww",
-      arguments: ewwArguments("update", "today_expanded=false"),
+      arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
     });
     expect(calls[2]?.command).toBe("/home/test/.local/bin/eww");
     expect(calls[4]?.arguments).toEqual([
@@ -206,7 +208,7 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false"),
+        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
       },
     ]);
     expect(errors.join("")).toContain("Unable to reset the Today disclosure");
@@ -243,7 +245,7 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false"),
+        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
       },
       {
         command: "eww",
@@ -336,7 +338,7 @@ describe("drawer controller", () => {
         },
         {
           command: "eww",
-          arguments: ewwArguments("update", "today_expanded=false"),
+          arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
         },
         {
           command: "eww",
@@ -497,12 +499,12 @@ describe("Eww source assets", () => {
     const glance = sourceSection(yuck, "(defwidget glance-and-history", "(defwidget toggl-panel");
     const window = sourceSection(yuck, "(defwindow toggl-drawer");
 
-    expect(yuck.match(/:onclick/g)).toHaveLength(5);
+    expect(yuck.match(/:onclick/g)).toHaveLength(6);
     expect(controls.match(/:timeout "15s"/g)).toHaveLength(2);
     expect(preset).toContain(':timeout "15s"');
     expect(glance).toContain(':timeout "2s"');
     expect(glance).toContain(
-      `:onclick "\${EWW_CMD} update today_expanded=\${today_expanded ? false : true}"`,
+      `:onclick "\${EWW_CMD} update today_expanded=\${today_expanded ? false : true} month_history_expanded=false"`,
     );
     expect(window).toContain(':timeout "2s"');
   });
@@ -524,6 +526,17 @@ describe("Eww source assets", () => {
       todayEntries: [],
       todayEntriesOmitted: 0,
       todayEntriesOmittedLabel: "",
+      monthAverage: "— / day",
+      weekAverage: "— / day",
+      history: [],
+      historyTotal: {
+        availability: "unavailable",
+        value: "—",
+        cue: "",
+        label: "Two-month total",
+        average: "— / day",
+        days: "Waiting for sync",
+      },
       week: { availability: "unavailable", value: "—", cue: "" },
       month: { availability: "unavailable", value: "—", cue: "" },
       pending: null,
@@ -579,7 +592,7 @@ describe("Eww source assets", () => {
     expect(currentIndex).toBeLessThan(controlsIndex);
     expect(controlsIndex).toBeLessThan(scrollIndex);
     expect(scrollIndex).toBeLessThan(quickResumeIndex);
-    expect(quickResumeIndex).toBeLessThan(glanceIndex);
+    expect(glanceIndex).toBeLessThan(quickResumeIndex);
     expect(panel).toContain(":vscroll true");
     expect(panel).toContain(":hscroll false");
 

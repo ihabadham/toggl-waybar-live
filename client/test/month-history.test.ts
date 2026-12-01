@@ -1,0 +1,253 @@
+import type { NormalizedEntry } from "@toggl-waybar-live/shared";
+import { describe, expect, it } from "vitest";
+import { dailyAverage, MonthHistory, previousMonthWindows } from "../src/month-history.js";
+import type { ApiResult, RichTogglEntry } from "../src/toggl-api.js";
+import { TogglRequestScheduler } from "../src/toggl-request-scheduler.js";
+
+function entry(id: string, start: string, seconds = 3_600): RichTogglEntry {
+  return {
+    id,
+    start,
+    stop: new Date(Date.parse(start) + seconds * 1000).toISOString(),
+    durationSeconds: seconds,
+    workspaceId: "1",
+    userId: "2",
+    projectId: null,
+    projectName: null,
+    description: "",
+    billable: false,
+    projectColor: null,
+    tagIds: [],
+    tags: [],
+    taskId: null,
+    taskName: null,
+    updatedAt: null,
+  };
+}
+function harness() {
+  let now = new Date("2026-12-01T00:00:00Z");
+  let allowed = true;
+  let result: ApiResult<RichTogglEntry[]> = {
+    ok: true,
+    data: [],
+    quota: { remaining: 50, resetsInSeconds: 600 },
+  };
+  const requests: string[] = [];
+  const history = new MonthHistory({
+    timezone: "Africa/Cairo",
+    now: () => now,
+    scheduler: new TogglRequestScheduler({ minimumStartIntervalMilliseconds: 0 }),
+    allowsRequest: () => allowed,
+    recordQuota: () => {},
+    publish: () => {},
+    fetchMonth: async (window) => {
+      requests.push(window.monthKey);
+      return result;
+    },
+  });
+  return {
+    history,
+    requests,
+    setNow: (value: string) => {
+      now = new Date(value);
+    },
+    block: () => {
+      allowed = false;
+    },
+    setResult: (value: typeof result) => {
+      result = value;
+    },
+  };
+}
+
+describe("historical months", () => {
+  it("uses the two completed local calendar months across year and DST boundaries", () => {
+    expect(previousMonthWindows(new Date("2026-12-01T00:00:00Z"), "Africa/Cairo")).toEqual([
+      { monthKey: "2026-11", start: "2026-10-31T22:00:00.000Z", end: "2026-11-30T22:00:00.000Z" },
+      { monthKey: "2026-10", start: "2026-09-30T21:00:00.000Z", end: "2026-10-31T22:00:00.000Z" },
+    ]);
+    expect(
+      previousMonthWindows(new Date("2027-01-01T00:00:00Z"), "Africa/Cairo").map((w) => w.monthKey),
+    ).toEqual(["2026-12", "2026-11"]);
+  });
+  it("distinguishes unavailable from a successful empty month and caches concurrent refreshes", async () => {
+    const h = harness();
+    expect(h.history.snapshot()[0]?.availability).toBe("unavailable");
+    await Promise.all([h.history.refresh(), h.history.refresh()]);
+    expect(h.requests).toEqual(["2026-11", "2026-10"]);
+    expect(h.history.snapshot()[0]).toMatchObject({
+      availability: "ready",
+      completedSeconds: 0,
+      trackedDays: 0,
+      averageDailySeconds: 0,
+    });
+    await h.history.refresh();
+    expect(h.requests).toHaveLength(2);
+    h.setNow("2026-12-01T01:00:00Z");
+    await h.history.refresh();
+    expect(h.requests).toHaveLength(4);
+  });
+  it("preserves cached totals on failure and respects the quota gate", async () => {
+    const h = harness();
+    h.setResult({
+      ok: true,
+      data: [entry("1", "2026-11-02T10:00:00Z", 7_200)],
+      quota: { remaining: 50, resetsInSeconds: 600 },
+    });
+    await h.history.refresh();
+    h.setNow("2026-12-01T01:00:00Z");
+    h.setResult({
+      ok: false,
+      error: "request_failed",
+      mayHaveSucceeded: false,
+      permanent: false,
+      quota: { remaining: 50, resetsInSeconds: 600 },
+      status: 500,
+    });
+    await h.history.refresh();
+    expect(h.history.snapshot()[0]).toMatchObject({
+      availability: "stale",
+      completedSeconds: 7_200,
+    });
+    h.block();
+    h.setNow("2026-12-01T02:00:00Z");
+    await h.history.refresh();
+    expect(h.requests).toHaveLength(4);
+  });
+  it("does not show a complete average for a capped response", async () => {
+    const h = harness();
+    h.setResult({
+      ok: true,
+      data: Array.from({ length: 1000 }, (_, i) => entry(String(i), "2026-11-02T10:00:00Z")),
+      quota: { remaining: 50, resetsInSeconds: 600 },
+    });
+    await h.history.refresh();
+    expect(h.history.snapshot()[0]).toMatchObject({ partial: true, averageDailySeconds: null });
+  });
+  it("updates edits, removes moved/deleted entries, and never labels old totals as a new month", async () => {
+    const h = harness();
+    h.setResult({
+      ok: true,
+      data: [entry("1", "2026-11-02T10:00:00Z")],
+      quota: { remaining: 50, resetsInSeconds: 600 },
+    });
+    await h.history.refresh();
+    h.history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "updated", entry: entry("1", "2026-10-02T10:00:00Z", 7_200) },
+    });
+    expect(h.history.snapshot().map((m) => m.completedSeconds)).toEqual([0, 7_200]);
+    h.history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: { id: "1", workspaceId: "1", userId: "2" } },
+    });
+    expect(h.history.snapshot().map((m) => m.completedSeconds)).toEqual([0, 0]);
+    h.setNow("2027-01-01T00:00:00Z");
+    expect(h.history.snapshot()[0]).toMatchObject({
+      key: "2026-12",
+      availability: "unavailable",
+      completedSeconds: 0,
+    });
+  });
+  it("does not replace a completed history entry with a late running update", async () => {
+    const h = harness();
+    h.setResult({
+      ok: true,
+      data: [entry("1", "2026-11-02T10:00:00Z", 7_200)],
+      quota: { remaining: 50, resetsInSeconds: 600 },
+    });
+    await h.history.refresh();
+    h.history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: {
+        action: "updated",
+        entry: { ...entry("1", "2026-11-02T10:00:00Z"), stop: null, durationSeconds: null },
+      },
+    });
+    expect(h.history.snapshot()[0]).toMatchObject({
+      completedSeconds: 7_200,
+      trackedDays: 1,
+      averageDailySeconds: 7_200,
+    });
+  });
+
+  it("replays an in-flight edit onto the fetched baseline", async () => {
+    let resolve!: (value: ApiResult<RichTogglEntry[]>) => void;
+    let started!: () => void;
+    const start = new Promise<void>((r) => {
+      started = r;
+    });
+    const result = new Promise<ApiResult<RichTogglEntry[]>>((r) => {
+      resolve = r;
+    });
+    const history = new MonthHistory({
+      timezone: "Africa/Cairo",
+      now: () => new Date("2026-12-01T00:00:00Z"),
+      scheduler: new TogglRequestScheduler({ minimumStartIntervalMilliseconds: 0 }),
+      allowsRequest: () => true,
+      recordQuota: () => {},
+      publish: () => {},
+      fetchMonth: async () => {
+        started();
+        return result;
+      },
+    });
+    const pending = history.refresh();
+    await start;
+    history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "updated", entry: entry("1", "2026-11-02T10:00:00Z", 7_200) },
+    });
+    history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "updated", entry: entry("today", "2026-12-01T00:00:00Z") },
+    });
+    history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: { id: "2", workspaceId: "1", userId: "2" } },
+    });
+    history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "updated", entry: entry("3", "2026-12-01T00:00:00Z") },
+    });
+    resolve({
+      ok: true,
+      data: [
+        entry("1", "2026-11-02T10:00:00Z"),
+        entry("2", "2026-11-03T10:00:00Z"),
+        entry("3", "2026-11-04T10:00:00Z"),
+      ],
+      quota: { remaining: 50, resetsInSeconds: 600 },
+    });
+    await pending;
+    expect(history.snapshot()[0]?.availability).toBe("ready");
+    expect(history.snapshot()[0]?.completedSeconds).toBe(7_200);
+  });
+});
+
+describe("daily average", () => {
+  it("counts local dates with completed tracked time, including weekends, only once", () => {
+    const entries: NormalizedEntry[] = [
+      entry("1", "2026-11-07T20:00:00Z", 7_200),
+      entry("2", "2026-11-07T21:00:00Z", 3_600),
+      entry("3", "2026-11-07T22:30:00Z", 3_600),
+      { ...entry("4", "2026-11-09T10:00:00Z"), stop: null, durationSeconds: null },
+    ];
+    expect(dailyAverage([entry("zero", "2026-11-01T10:00:00Z", 0)], "Africa/Cairo")).toEqual({
+      trackedDays: 1,
+      averageDailySeconds: 0,
+    });
+    expect(dailyAverage(entries, "Africa/Cairo")).toEqual({
+      trackedDays: 2,
+      averageDailySeconds: 7_200,
+    });
+    expect(dailyAverage([], "Africa/Cairo")).toEqual({ trackedDays: 0, averageDailySeconds: 0 });
+  });
+});
