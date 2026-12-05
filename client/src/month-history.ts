@@ -149,11 +149,19 @@ export class MonthHistory {
               .filter((e) => instantBelongsToMonth(e.start, month.window))
               .map((e) => [e.id, e]),
           );
+          // Relay changes carry no time to order against the fetched list, so a
+          // month they touched is shown stale and fetched again on the next pass.
+          let replayed = false;
           for (const change of month.pendingChanges ?? []) {
+            replayed ||=
+              month.entries.has(change.entry.id) ||
+              (change.action !== "deleted" &&
+                instantBelongsToMonth(change.entry.start, month.window));
             this.applyChange(month, change);
           }
           month.partial = result.data.length >= 1_000;
-          month.availability = "ready";
+          month.availability = replayed ? "stale" : "ready";
+          if (replayed) month.attemptedAt = null;
           month.synchronizedAt = this.options.now().toISOString();
         }
       } catch {

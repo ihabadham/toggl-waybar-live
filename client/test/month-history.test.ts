@@ -217,7 +217,7 @@ describe("historical months", () => {
     });
   });
 
-  it("replays an in-flight edit onto the fetched baseline", async () => {
+  it("replays an in-flight edit onto the fetched baseline and refetches the month", async () => {
     let resolve!: (value: ApiResult<RichTogglEntry[]>) => void;
     let started!: () => void;
     const start = new Promise<void>((r) => {
@@ -270,8 +270,12 @@ describe("historical months", () => {
       quota: { remaining: 50, resetsInSeconds: 600 },
     });
     await pending;
-    expect(history.snapshot()[0]?.availability).toBe("ready");
+    expect(history.snapshot()[0]?.availability).toBe("stale");
     expect(history.snapshot()[0]?.completedSeconds).toBe(7_200);
+
+    await history.refresh();
+    expect(history.snapshot()[0]?.availability).toBe("ready");
+    expect(history.snapshot()[0]?.completedSeconds).toBe(10_800);
   });
 });
 
