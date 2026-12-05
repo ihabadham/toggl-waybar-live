@@ -87,6 +87,21 @@ describe("historical months", () => {
     await h.history.refresh();
     expect(h.requests).toHaveLength(4);
   });
+  it("keeps history to two reads an hour across a month rollover", async () => {
+    const h = harness();
+    h.setNow("2026-11-30T21:30:00Z");
+    await h.history.refresh();
+    expect(h.requests).toEqual(["2026-10", "2026-09"]);
+
+    h.setNow("2026-11-30T22:20:00Z");
+    await h.history.refresh();
+    expect(h.requests).toHaveLength(2);
+
+    h.setNow("2026-11-30T22:31:00Z");
+    await h.history.refresh();
+    expect(h.requests.slice(2)).toEqual(["2026-11", "2026-10"]);
+  });
+
   it("preserves cached totals on failure and respects the quota gate", async () => {
     const h = harness();
     h.setResult({
