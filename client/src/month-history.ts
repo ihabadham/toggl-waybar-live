@@ -121,6 +121,11 @@ export class MonthHistory {
     };
   }
 
+  // Every cached entry, for borrowing project names and colors.
+  entries(): NormalizedEntry[] {
+    return this.currentMonths().flatMap((month) => [...month.entries.values()]);
+  }
+
   snapshot(): ControlMonthProjection[] {
     return this.currentMonths().map((month) => {
       let completedSeconds = 0;

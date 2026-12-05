@@ -170,6 +170,7 @@ function coordinator(
     quotaRecord?: (result: ApiResult<unknown>, now: number) => void;
     requestScheduler?: CoordinatorRequestScheduler;
     now?: () => Date;
+    weekStart?: number;
   } = {},
 ): ClientCoordinator {
   let initialState = createState("2026-08-27");
@@ -179,7 +180,7 @@ function coordinator(
   const instance = new ClientCoordinator({
     api: apiValue,
     timezone: "Africa/Cairo",
-    weekStart: 0,
+    weekStart: options.weekStart ?? 0,
     quotaGate: options.quotaGate ?? { record: options.quotaRecord ?? vi.fn() },
     requestScheduler: options.requestScheduler ?? immediateScheduler(),
     now: options.now ?? (() => now),
@@ -1573,6 +1574,63 @@ describe("client coordinator", () => {
       key: "2026-07",
       availability: "ready",
       completedSeconds: 3_600,
+    });
+  });
+
+  it("reads yesterday from history when the week's cache has not synchronized", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const lastDay = entry({
+      id: "oct-31",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      window.monthKey === "2026-10"
+        ? success([lastDay])
+        : window.monthKey === "2026-11"
+          ? failure()
+          : success([]),
+    );
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      key: "2026-10-31",
+      completedSeconds: 3_600,
+    });
+  });
+
+  it("keeps a timer stopped after midnight on yesterday's timeline across a month boundary", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const running = entry({ id: "oct-late", start: "2026-10-31T20:00:00Z" });
+    const stopped = entry({ ...running, stop: "2026-11-01T10:00:00Z", durationSeconds: 50_400 });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [running] : []),
+    );
+    const instance = coordinator(
+      api({
+        fetchMonth,
+        fetchCurrent: vi.fn(async () => success(running)),
+        stopTimeEntry: vi.fn(async () => success(stopped)),
+      }),
+      { now: () => clock, initialCurrent: running },
+    );
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      currentContributes: true,
+      entryCount: 1,
+    });
+
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+    expect(instance.snapshot().yesterday).toMatchObject({
+      currentContributes: false,
+      completedSeconds: 50_400,
+      entries: [{ id: "oct-late", durationSeconds: 50_400 }],
     });
   });
 

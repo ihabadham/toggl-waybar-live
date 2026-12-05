@@ -620,15 +620,22 @@ export class ClientCoordinator {
 
   private yesterdayAt(generatedAt: string, periodWindow: PeriodWindow) {
     const window = yesterdayWindowAt(generatedAt, this.options.timezone);
-    const source: YesterdaySource =
-      Date.parse(window.start) >= Date.parse(periodWindow.start)
-        ? {
-            availability: this.monthState.availability,
-            partial: this.monthState.partial,
-            synchronizedAt: this.monthState.synchronizedAt,
-            entries: [...this.monthState.entries.values()],
-          }
-        : (this.history.sourceContaining(window.start) ?? unavailableYesterdaySource);
+    // On a month's first day yesterday can sit in both caches when the week
+    // started last month; use whichever has synchronized.
+    const sources: YesterdaySource[] = [];
+    if (Date.parse(window.start) >= Date.parse(periodWindow.start)) {
+      sources.push({
+        availability: this.monthState.availability,
+        partial: this.monthState.partial,
+        synchronizedAt: this.monthState.synchronizedAt,
+        entries: [...this.monthState.entries.values()],
+      });
+    }
+    const history = this.history.sourceContaining(window.start);
+    if (history !== null) sources.push(history);
+    const source =
+      sources.find((candidate) => candidate.availability !== "unavailable") ??
+      unavailableYesterdaySource;
     return yesterdayProjection(
       window,
       source,
@@ -641,6 +648,7 @@ export class ClientCoordinator {
     return projectDetailsFrom([
       this.state.entries.values(),
       this.monthState.entries.values(),
+      this.history.entries(),
       extra,
     ]);
   }

@@ -260,11 +260,13 @@ or for the previous month on the first day of a month, so it adds no Toggl
 requests. Entries count toward the day they started, as in Toggl Reports; a
 timer still running from yesterday stays on yesterday's timeline and adds its
 live time to yesterday's total, and Waybar shows that total as `yday Σ` until
-the timer stops. The timeline lists the 30 most recent entries.
+the timer stops. The timeline lists up to 30 of the most recent entries, fewer
+when long descriptions would exceed the drawer's update size.
 
 The running timer's project name and color come from Toggl's entry lists. A
-timer that started yesterday is not in today's list, so the drawer and Waybar
-take its project name and color from another entry of the same project.
+timer that started yesterday is not in today's list, so the drawer takes its
+project name and color, and Waybar's tooltip its project name, from another
+cached entry of the same project.
 
 ### Previous months and daily averages
 

@@ -43,9 +43,11 @@ precision keeps the total glanceable without crowding the bar.
 Toggl counts an entry toward the day it started. While a timer started before
 local midnight keeps running, the total follows that day instead, shown as
 `· yday ΣHH:MM` and advancing with the timer; it returns to today's total once
-the timer stops. The tooltip then lists both yesterday's and today's totals.
-Yesterday's total needs the current-period cache, so the bar keeps today's
-total until that cache has synchronized.
+the timer stops, or after a second midnight, when the start day is no longer
+yesterday. The tooltip then lists both yesterday's and today's totals.
+Yesterday's total comes from the current-period cache, or from last month's
+history on a month's first day, so the bar keeps today's total until one of
+them has synchronized.
 
 The tooltip contains the untruncated description, project, start time, today's
 total, last synchronization time, and connection state. A stale running timer
