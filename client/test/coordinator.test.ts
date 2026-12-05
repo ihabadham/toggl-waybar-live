@@ -1504,6 +1504,42 @@ describe("client coordinator", () => {
     });
   });
 
+  it("fills a timer running since yesterday with its project and totals it toward yesterday", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const running = entry({
+      id: "y-running",
+      projectName: null,
+      projectColor: null,
+      start: "2026-08-26T20:00:00Z",
+    });
+    const instance = coordinator(
+      api({
+        fetchMonth: vi.fn(async () => success([earlier])),
+        fetchCurrent: vi.fn(async () => success(running)),
+      }),
+      { initialCurrent: running },
+    );
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().current).toMatchObject({
+      id: "y-running",
+      projectName: "Internal",
+      projectColor: "#c9806b",
+    });
+    expect(instance.rendererState()).toMatchObject({
+      projectName: "Internal",
+      runningContributesToToday: false,
+      runningContributesToYesterday: true,
+      todayTrackedSeconds: 0,
+      yesterdayTrackedSeconds: 7_200 + 16 * 3_600,
+    });
+  });
+
   it("updates last month's history when a timer that started then is stopped", async () => {
     const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
     const stopped = entry({

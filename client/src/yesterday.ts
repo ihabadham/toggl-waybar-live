@@ -7,13 +7,14 @@ import {
 } from "./control-protocol.js";
 import { compareEntryIds } from "./control-snapshot.js";
 import { type DayWindow, dayWindowAt, instantBelongsToDay } from "./day-window.js";
-import { type ProjectColor, projectColor } from "./project-color.js";
+import type { ProjectColor } from "./project-color.js";
+import { fetchedDetails, type ProjectDetails, projectDetailsFrom } from "./project-details.js";
 
 export interface YesterdaySource {
   availability: ControlYesterdayProjection["availability"];
   partial: boolean;
   synchronizedAt: string | null;
-  entries: Iterable<NormalizedEntry>;
+  entries: readonly NormalizedEntry[];
 }
 
 export interface YesterdayRunningEntry {
@@ -38,20 +39,6 @@ export function yesterdayWindowAt(instant: string | Date, timezone: string): Day
   return dayWindowAt(new Date(Date.parse(today.start) - 1), timezone);
 }
 
-// Entries fetched from Toggl carry the project color and task name, while relay
-// updates and some running timers lack them. Read the details when present and
-// fall back to the project's name and color from another of its entries.
-function fetchedDetails(entry: NormalizedEntry): {
-  projectColor: ProjectColor | null;
-  taskName: string | null;
-} {
-  const details = entry as NormalizedEntry & { projectColor?: unknown; taskName?: unknown };
-  return {
-    projectColor: projectColor(details.projectColor),
-    taskName: typeof details.taskName === "string" ? details.taskName : null,
-  };
-}
-
 function completedDuration(entry: NormalizedEntry): number {
   return (
     entry.durationSeconds ??
@@ -65,7 +52,7 @@ export function yesterdayProjection(
   window: DayWindow,
   source: YesterdaySource,
   current: YesterdayRunningEntry | null,
-  colorSources: Iterable<Iterable<NormalizedEntry>> = [],
+  projects: ProjectDetails = projectDetailsFrom([source.entries]),
 ): ControlYesterdayProjection {
   if (source.availability === "unavailable") {
     return {
@@ -81,35 +68,9 @@ export function yesterdayProjection(
     };
   }
 
-  const colors = new Map<string, ProjectColor>();
-  const names = new Map<string, string>();
-  const rememberColor = (entry: NormalizedEntry) => {
-    if (entry.projectId === null) return;
-    const color = fetchedDetails(entry).projectColor;
-    if (color !== null && !colors.has(entry.projectId)) {
-      colors.set(entry.projectId, color);
-    }
-    if (entry.projectName !== null && !names.has(entry.projectId)) {
-      names.set(entry.projectId, entry.projectName);
-    }
-  };
-  const projectName = (projectId: string | null, name: string | null) =>
-    name ?? (projectId === null ? null : (names.get(projectId) ?? null));
-  const projectColorFor = (projectId: string | null, color: ProjectColor | null) =>
-    color ?? (projectId === null ? null : (colors.get(projectId) ?? null));
-
-  const days: NormalizedEntry[] = [];
-  for (const entry of source.entries) {
-    rememberColor(entry);
-    if (entry.stop !== null && instantBelongsToDay(entry.start, window)) {
-      days.push(entry);
-    }
-  }
-  for (const entries of colorSources) {
-    for (const entry of entries) {
-      rememberColor(entry);
-    }
-  }
+  const days = source.entries.filter(
+    (entry) => entry.stop !== null && instantBelongsToDay(entry.start, window),
+  );
 
   let completedSeconds = 0;
   const rows = new Map<string, ControlTodayEntry>();
@@ -120,8 +81,8 @@ export function yesterdayProjection(
       id: entry.id,
       description: entry.description,
       projectId: entry.projectId,
-      projectName: projectName(entry.projectId, entry.projectName),
-      projectColor: projectColorFor(entry.projectId, details.projectColor),
+      projectName: projects.name(entry.projectId, entry.projectName),
+      projectColor: projects.color(entry.projectId, details.projectColor),
       taskName: details.taskName,
       start: entry.start,
       stop: entry.stop,
@@ -137,8 +98,8 @@ export function yesterdayProjection(
       id: current.id,
       description: current.description,
       projectId: current.projectId,
-      projectName: projectName(current.projectId, current.projectName),
-      projectColor: projectColorFor(current.projectId, current.projectColor),
+      projectName: projects.name(current.projectId, current.projectName),
+      projectColor: projects.color(current.projectId, current.projectColor),
       taskName: current.taskName,
       start: current.start,
       stop: null,

@@ -15,6 +15,8 @@ const rendererStateSchema = z.strictObject({
   entryStart: z.iso.datetime({ offset: true }).nullable(),
   todayTrackedSeconds: z.number().finite().nonnegative(),
   runningContributesToToday: z.boolean(),
+  yesterdayTrackedSeconds: z.number().finite().nonnegative().default(0),
+  runningContributesToYesterday: z.boolean().default(false),
   generatedAt: z.iso.datetime({ offset: true }),
   lastSynchronizedAt: z.iso.datetime({ offset: true }).nullable(),
   pending: z.enum(["stopping", "resuming"]).nullable().default(null),

@@ -44,6 +44,8 @@ export interface RendererState {
   entryStart: string | null;
   todayTrackedSeconds: number;
   runningContributesToToday: boolean;
+  yesterdayTrackedSeconds?: number;
+  runningContributesToYesterday?: boolean;
   generatedAt: string;
   lastSynchronizedAt: string | null;
   pending?: "stopping" | "resuming" | null;
@@ -341,7 +343,11 @@ export function completedSeconds(entries: ReadonlyMap<string, NormalizedEntry>):
   return total;
 }
 
-export function toRendererState(state: ClientState, generatedAt: string): RendererState {
+export function toRendererState(
+  state: ClientState,
+  generatedAt: string,
+  yesterdayCompletedSeconds: number | null = null,
+): RendererState {
   const current = state.current;
   const runningContributesToToday = current !== null && state.currentContributesToToday;
   const runningSeconds =
@@ -349,6 +355,7 @@ export function toRendererState(state: ClientState, generatedAt: string): Render
       ? Math.max(0, (Date.parse(generatedAt) - Date.parse(current.start)) / 1_000)
       : 0;
   const usableStatus = current === null ? "idle" : "running";
+  const runningContributesToYesterday = current !== null && yesterdayCompletedSeconds !== null;
 
   return {
     status: state.connection === "offline" ? "offline" : usableStatus,
@@ -359,6 +366,12 @@ export function toRendererState(state: ClientState, generatedAt: string): Render
     entryStart: current?.start ?? null,
     todayTrackedSeconds: completedSeconds(state.entries) + runningSeconds,
     runningContributesToToday,
+    yesterdayTrackedSeconds:
+      current !== null && yesterdayCompletedSeconds !== null
+        ? yesterdayCompletedSeconds +
+          Math.max(0, (Date.parse(generatedAt) - Date.parse(current.start)) / 1_000)
+        : 0,
+    runningContributesToYesterday,
     generatedAt,
     lastSynchronizedAt: state.lastSynchronizedAt,
     pending: state.pending,

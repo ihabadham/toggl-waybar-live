@@ -274,4 +274,25 @@ describe("Waybar rendering", () => {
     expect(plainMarkup(output.text)).toContain("Σ00:00");
     expect(plainMarkup(output.tooltip)).toContain("Today     00:00:00");
   });
+
+  it("shows yesterday's running total while a timer started yesterday keeps running", () => {
+    const state = rendererState({
+      entryStart: "2026-08-26T20:30:00Z",
+      todayTrackedSeconds: 0,
+      runningContributesToToday: false,
+      yesterdayTrackedSeconds: 17_100,
+      runningContributesToYesterday: true,
+    });
+    const output = renderWaybar(state, generatedAt, { labelMaxChars: 12 });
+    const later = renderWaybar(state, "2026-08-27T12:05:00Z", { labelMaxChars: 12 });
+    const stale = renderWaybar({ ...state, connection: "stale" }, generatedAt, {
+      labelMaxChars: 12,
+    });
+
+    expect(plainMarkup(output.text)).toContain("· yday Σ04:45");
+    expect(plainMarkup(output.text)).not.toContain("· Σ");
+    expect(plainMarkup(later.text)).toContain("· yday Σ04:50");
+    expect(plainMarkup(stale.text)).toContain("· yday Σ04:45");
+    expect(plainMarkup(output.tooltip)).toContain("Yesterday 04:45:00\nToday     00:00:00");
+  });
 });

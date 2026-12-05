@@ -2,6 +2,7 @@ import type { NormalizedEntry } from "@toggl-waybar-live/shared";
 import { describe, expect, it } from "vitest";
 
 import { controlYesterdayProjectionSchema } from "../src/control-protocol.js";
+import { projectDetailsFrom } from "../src/project-details.js";
 import {
   unavailableYesterdaySource,
   type YesterdaySource,
@@ -104,35 +105,30 @@ describe("yesterday projection", () => {
   });
 
   it("keeps fetched colors and task names and borrows a project's color for relay updates", () => {
+    const entries = [
+      entry({ id: "20", projectColor: "#c9806b", taskName: "Controls" }),
+      entry({
+        id: "21",
+        start: "2026-08-26T10:00:00Z",
+        stop: "2026-08-26T10:30:00Z",
+        durationSeconds: 1_800,
+      }),
+      entry({
+        id: "22",
+        projectId: "99",
+        start: "2026-08-26T11:00:00Z",
+        stop: "2026-08-26T11:30:00Z",
+        durationSeconds: 1_800,
+      }),
+    ];
+    const today = [
+      entry({ id: "30", projectId: "99", projectColor: "#4dc3ff", start: "2026-08-27T08:00:00Z" }),
+    ];
     const projection = yesterdayProjection(
       window,
-      source([
-        entry({ id: "20", projectColor: "#c9806b", taskName: "Controls" }),
-        entry({
-          id: "21",
-          start: "2026-08-26T10:00:00Z",
-          stop: "2026-08-26T10:30:00Z",
-          durationSeconds: 1_800,
-        }),
-        entry({
-          id: "22",
-          projectId: "99",
-          start: "2026-08-26T11:00:00Z",
-          stop: "2026-08-26T11:30:00Z",
-          durationSeconds: 1_800,
-        }),
-      ]),
+      source(entries),
       null,
-      [
-        [
-          entry({
-            id: "30",
-            projectId: "99",
-            projectColor: "#4dc3ff",
-            start: "2026-08-27T08:00:00Z",
-          }),
-        ],
-      ],
+      projectDetailsFrom([entries, today]),
     );
 
     expect(projection.entries).toEqual([

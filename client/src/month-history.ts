@@ -117,7 +117,7 @@ export class MonthHistory {
       availability: this.projectedAvailability(month),
       partial: month.partial,
       synchronizedAt: month.synchronizedAt,
-      entries: month.entries.values(),
+      entries: [...month.entries.values()],
     };
   }
 

@@ -1,4 +1,4 @@
-import type { RelayMessage } from "@toggl-waybar-live/shared";
+import type { NormalizedEntry, RelayMessage } from "@toggl-waybar-live/shared";
 
 import type {
   CommandResult,
@@ -38,6 +38,7 @@ import {
   type ResumePreset,
   upsertPresets,
 } from "./presets.js";
+import { type ProjectDetails, projectDetailsFrom } from "./project-details.js";
 import type { QuotaGate } from "./quota-gate.js";
 import {
   advanceDay as advanceClientDay,
@@ -233,6 +234,8 @@ export class ClientCoordinator {
   private snapshotAt(generatedAt: string): ControlSnapshot {
     const current = this.state.current;
     const monthWindow = this.periodWindow(generatedAt);
+    const yesterday = this.yesterdayAt(generatedAt, monthWindow);
+    const projects = this.projectDetails();
     const base: ControlSnapshotBase = {
       version: 1,
       type: "snapshot",
@@ -249,8 +252,8 @@ export class ClientCoordinator {
               workspaceId: current.workspaceId,
               description: current.description,
               projectId: current.projectId,
-              projectColor: current.projectColor,
-              projectName: current.projectName,
+              projectColor: projects.color(current.projectId, current.projectColor),
+              projectName: projects.name(current.projectId, current.projectName),
               start: current.start,
               taskName: current.taskName,
             },
@@ -258,7 +261,7 @@ export class ClientCoordinator {
       completedTodaySeconds: completedSeconds(this.state.entries),
       currentContributesToToday: this.state.currentContributesToToday,
       history: this.history.snapshot(),
-      yesterday: this.yesterdayAt(generatedAt, monthWindow),
+      yesterday,
       month: {
         ...this.periodAverage((start) => instantBelongsToMonth(start, monthWindow)),
         availability: this.monthState.availability,
@@ -289,7 +292,33 @@ export class ClientCoordinator {
   }
 
   rendererState(): RendererState {
-    return toRendererState(this.state, this.timestamp());
+    const generatedAt = this.timestamp();
+    return this.rendererStateFrom(this.snapshotAt(generatedAt), generatedAt);
+  }
+
+  // Waybar shows the running timer's project and, while a timer started
+  // yesterday keeps running, yesterday's total in place of today's.
+  private rendererStateFrom(snapshot: ControlSnapshot, generatedAt: string): RendererState {
+    const current = this.state.current;
+    const state =
+      current === null || snapshot.current === null
+        ? this.state
+        : {
+            ...this.state,
+            current: {
+              ...current,
+              projectColor: snapshot.current.projectColor,
+              projectName: snapshot.current.projectName,
+            },
+          };
+    const yesterday = snapshot.yesterday;
+    return toRendererState(
+      state,
+      generatedAt,
+      yesterday?.currentContributes && yesterday.availability !== "unavailable"
+        ? yesterday.completedSeconds
+        : null,
+    );
   }
 
   subscribe(subscriber: Subscriber): () => void {
@@ -597,12 +626,22 @@ export class ClientCoordinator {
             availability: this.monthState.availability,
             partial: this.monthState.partial,
             synchronizedAt: this.monthState.synchronizedAt,
-            entries: this.monthState.entries.values(),
+            entries: [...this.monthState.entries.values()],
           }
         : (this.history.sourceContaining(window.start) ?? unavailableYesterdaySource);
-    return yesterdayProjection(window, source, this.state.current, [
-      this.monthState.entries.values(),
+    return yesterdayProjection(
+      window,
+      source,
+      this.state.current,
+      this.projectDetails(source.entries),
+    );
+  }
+
+  private projectDetails(extra: Iterable<NormalizedEntry> = []): ProjectDetails {
+    return projectDetailsFrom([
       this.state.entries.values(),
+      this.monthState.entries.values(),
+      extra,
     ]);
   }
 
@@ -896,7 +935,7 @@ export class ClientCoordinator {
     }
     const generatedAt = this.timestamp();
     const snapshot = this.snapshotAt(generatedAt);
-    const renderer = toRendererState(this.state, generatedAt);
+    const renderer = this.rendererStateFrom(snapshot, generatedAt);
     try {
       this.options.publish?.(snapshot, renderer);
     } catch (error) {

@@ -40,6 +40,13 @@ truncated. It uses the description first, then the project name, then
 second. Running states append today's cumulative total as `ΣHH:MM`; minute
 precision keeps the total glanceable without crowding the bar.
 
+Toggl counts an entry toward the day it started. While a timer started before
+local midnight keeps running, the total follows that day instead, shown as
+`· yday ΣHH:MM` and advancing with the timer; it returns to today's total once
+the timer stops. The tooltip then lists both yesterday's and today's totals.
+Yesterday's total needs the current-period cache, so the bar keeps today's
+total until that cache has synchronized.
+
 The tooltip contains the untruncated description, project, start time, today's
 total, last synchronization time, and connection state. A stale running timer
 continues from the last trusted start time but is visibly marked stale.
