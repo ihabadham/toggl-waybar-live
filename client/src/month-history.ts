@@ -25,6 +25,8 @@ export function dailyAverage(
     const duration =
       entry.durationSeconds ??
       Math.max(0, (Date.parse(entry.stop) - Date.parse(entry.start)) / 1_000);
+    // Only days with tracked time count, matching the drawer's wording.
+    if (duration <= 0) continue;
     seconds += duration;
     dates.add(DateTime.fromISO(entry.start, { setZone: true }).setZone(timezone).toISODate() ?? "");
   }
