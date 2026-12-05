@@ -6,6 +6,7 @@ import type { ApiResult, RichTogglEntry } from "./toggl-api.js";
 import type { CoordinatorRequestScheduler } from "./toggl-request-scheduler.js";
 
 const refreshIntervalMilliseconds = 60 * 60 * 1_000;
+const maximumReadsPerHour = 2;
 
 export function previousMonthWindows(now: Date, timezone: string): MonthWindow[] {
   const month = DateTime.fromJSDate(now, { zone: timezone }).startOf("month");
@@ -59,6 +60,9 @@ interface MonthHistoryOptions {
 export class MonthHistory {
   private readonly months = new Map<string, CachedMonth>();
   private refreshing: Promise<void> | null = null;
+  // Start times of recent reads. A month rollover brings a month with no read
+  // yet, so the hourly limit is also kept across months, not only per month.
+  private readStarts: number[] = [];
 
   constructor(private readonly options: MonthHistoryOptions) {}
 
@@ -121,6 +125,12 @@ export class MonthHistory {
     return this.refreshing;
   }
 
+  private readsInLastHour(): number {
+    const now = this.options.now().getTime();
+    this.readStarts = this.readStarts.filter((start) => now - start < refreshIntervalMilliseconds);
+    return this.readStarts.length;
+  }
+
   private async refreshMonths(): Promise<void> {
     for (const month of this.currentMonths()) {
       const due = () =>
@@ -130,11 +140,13 @@ export class MonthHistory {
         ) &&
         (month.attemptedAt === null ||
           this.options.now().getTime() - month.attemptedAt >= refreshIntervalMilliseconds) &&
+        this.readsInLastHour() < maximumReadsPerHour &&
         this.options.allowsRequest();
       if (!due()) continue;
       try {
         const scheduled = await this.options.scheduler.runBackground(async () => {
           month.attemptedAt = this.options.now().getTime();
+          this.readStarts.push(month.attemptedAt);
           month.pendingChanges = [];
           return this.options.fetchMonth(month.window);
         }, due);

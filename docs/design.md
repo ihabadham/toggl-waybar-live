@@ -197,8 +197,9 @@ a current-entry-only check may run in the alternating five-minute window. The
 optional current-period read runs only inside a full reconciliation, at most
 once per hour, after the core Today/current state succeeds and quota remains
 available. Each of the two previous months has its own read, at most once per
-hour, started after daemon startup and after maintenance reconciliation through
-the same scheduler and quota gate.
+hour, and no more than two history reads run in any hour, even across a month
+rollover. They start after daemon startup and after maintenance reconciliation,
+through the same scheduler and quota gate.
 
 The scheduled-maintenance ceiling is 21 requests per hour: twelve requests
 from six full Today/current reconciliations, six disconnected current checks,
@@ -211,7 +212,7 @@ Every Toggl REST operation passes through one scheduler. It allows one active
 request, spaces request starts by at least one second, and gives admitted Stop,
 Resume, and confirmation work priority over queued background reads. A queued
 background request is skipped without consuming quota when newer state makes
-it irrelevant. Interactive requests remain additional to the 19-request
+it irrelevant. Interactive requests remain additional to the 21-request
 maintenance ceiling, and their quota headers feed the same gate.
 
 ## Protocol and state
