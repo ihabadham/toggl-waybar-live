@@ -30,6 +30,14 @@ describe("local month windows", () => {
     expect(october.end).toBe(november.start);
   });
 
+  it("shares one boundary when local midnight repeats at a month start", () => {
+    const october = monthWindowAt("2020-10-15T12:00:00Z", "America/Havana");
+    const november = monthWindowAt("2020-11-15T12:00:00Z", "America/Havana");
+    expect(october.end).toBe("2020-11-01T04:00:00.000Z");
+    expect(november.start).toBe(october.end);
+    expect(instantBelongsToMonth("2020-11-01T04:30:00Z", november)).toBe(true);
+  });
+
   it("uses start-inclusive and end-exclusive membership", () => {
     const window = monthWindowAt("2026-08-15T12:00:00Z", "Africa/Cairo");
 

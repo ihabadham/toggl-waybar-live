@@ -6,6 +6,15 @@ export interface MonthWindow {
   start: string;
 }
 
+// A repeated local midnight resolves to its later instant, which would leave a
+// gap after the previous period's end. Step back to the first instant of the
+// local day so adjacent periods share one boundary.
+export function firstInstantOfDay(value: DateTime): DateTime {
+  const start = value.startOf("day");
+  const earlier = start.minus({ hours: 1 });
+  return earlier.toISODate() === start.toISODate() ? earlier : start;
+}
+
 export function monthWindowAt(instant: string | Date, timezone: string): MonthWindow {
   const local =
     instant instanceof Date
@@ -15,10 +24,10 @@ export function monthWindowAt(instant: string | Date, timezone: string): MonthWi
     throw new Error("Cannot derive local month from the supplied instant and timezone");
   }
 
-  const start = local.startOf("month");
+  const start = firstInstantOfDay(local.startOf("month"));
   // When DST skips local midnight, a month starts at 01:00; adding a month to
   // that start would run an hour into the next month, so end at its start.
-  const end = start.plus({ months: 1 }).startOf("month");
+  const end = firstInstantOfDay(start.plus({ months: 1 }).startOf("month"));
   const monthKey = start.toFormat("yyyy-MM");
   const startUtc = start.toUTC().toISO();
   const endUtc = end.toUTC().toISO();
