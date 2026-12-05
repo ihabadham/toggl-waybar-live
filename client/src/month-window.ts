@@ -16,7 +16,9 @@ export function monthWindowAt(instant: string | Date, timezone: string): MonthWi
   }
 
   const start = local.startOf("month");
-  const end = start.plus({ months: 1 });
+  // When DST skips local midnight, a month starts at 01:00; adding a month to
+  // that start would run an hour into the next month, so end at its start.
+  const end = start.plus({ months: 1 }).startOf("month");
   const monthKey = start.toFormat("yyyy-MM");
   const startUtc = start.toUTC().toISO();
   const endUtc = end.toUTC().toISO();
