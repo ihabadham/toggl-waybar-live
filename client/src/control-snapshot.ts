@@ -57,14 +57,21 @@ export function chronologicalTodayEntries(state: ClientState): ControlTodayEntry
   });
 }
 
+// Today's rows are packed first and Yesterday's rows fill the remaining budget,
+// so neither timeline can push a frame past the wire limit.
 export function boundedControlSnapshot(
   base: ControlSnapshotBase,
   entries: readonly ControlTodayEntry[],
   maximumBytes = maximumProjectedControlSnapshotBytes,
 ): ControlSnapshot {
+  const yesterday = base.yesterday;
+  const todayBase: ControlSnapshotBase =
+    yesterday === undefined
+      ? base
+      : { ...base, yesterday: { ...yesterday, entries: [], entriesOmitted: yesterday.entryCount } };
   const todayEntryCount = entries.length;
   let snapshot: ControlSnapshot = {
-    ...base,
+    ...todayBase,
     todayEntries: [],
     todayEntryCount,
     todayEntriesOmitted: todayEntryCount,
@@ -73,7 +80,7 @@ export function boundedControlSnapshot(
   for (const entry of entries.slice(0, maximumTodayEntries)) {
     const nextEntries = [...selected, entry];
     const candidate: ControlSnapshot = {
-      ...base,
+      ...todayBase,
       todayEntries: nextEntries,
       todayEntryCount,
       todayEntriesOmitted: todayEntryCount - nextEntries.length,
@@ -82,6 +89,27 @@ export function boundedControlSnapshot(
       break;
     }
     selected.push(entry);
+    snapshot = candidate;
+  }
+  if (yesterday === undefined) {
+    return snapshot;
+  }
+
+  const yesterdayRows: ControlTodayEntry[] = [];
+  for (const row of yesterday.entries) {
+    const nextRows = [...yesterdayRows, row];
+    const candidate: ControlSnapshot = {
+      ...snapshot,
+      yesterday: {
+        ...yesterday,
+        entries: nextRows,
+        entriesOmitted: yesterday.entryCount - nextRows.length,
+      },
+    };
+    if (controlFrameBytes(candidate) > maximumBytes) {
+      break;
+    }
+    yesterdayRows.push(row);
     snapshot = candidate;
   }
   return snapshot;

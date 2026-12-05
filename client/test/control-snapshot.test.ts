@@ -4,6 +4,7 @@ import {
   type ControlSnapshot,
   type ControlTodayEntry,
   controlFrameBytes,
+  controlSnapshotSchema,
 } from "../src/control-protocol.js";
 import {
   boundedControlSnapshot,
@@ -120,5 +121,45 @@ describe("bounded control snapshots", () => {
     expect(snapshot.todayEntries[0]?.description).toBe("Complete label");
     expect(snapshot.todayEntriesOmitted).toBe(1);
     expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(controlFrameBytes(oneRow));
+  });
+
+  it("packs Yesterday rows into the budget left after Today and accounts for the rest", () => {
+    const long = (id: string, start: string): ControlTodayEntry => {
+      const {
+        workspaceId: _workspace,
+        userId: _user,
+        ...row
+      } = entry(id, start, "x".repeat(2_300));
+      return row;
+    };
+    const yesterdayRows = Array.from({ length: 30 }, (_, index) =>
+      long(String(2_000 + index), `2026-08-26T${String(index % 24).padStart(2, "0")}:00:00Z`),
+    );
+    const todayRows = [long("3000", "2026-08-27T10:00:00Z"), long("3001", "2026-08-27T09:00:00Z")];
+    const snapshot = boundedControlSnapshot(
+      base({
+        yesterday: {
+          availability: "ready",
+          partial: false,
+          key: "2026-08-26",
+          completedSeconds: 54_000,
+          currentContributes: false,
+          entryCount: 35,
+          entries: yesterdayRows,
+          entriesOmitted: 5,
+          synchronizedAt: "2026-08-27T11:00:00Z",
+        },
+      }),
+      todayRows,
+    );
+
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(48 * 1_024);
+    expect(snapshot.todayEntries.map((row) => row.id)).toEqual(["3000", "3001"]);
+    expect(snapshot.yesterday?.entries.length).toBeGreaterThan(0);
+    expect(snapshot.yesterday?.entries.length).toBeLessThan(30);
+    expect(
+      (snapshot.yesterday?.entries.length ?? 0) + (snapshot.yesterday?.entriesOmitted ?? 0),
+    ).toBe(35);
+    expect(controlSnapshotSchema.parse(snapshot)).toEqual(snapshot);
   });
 });
