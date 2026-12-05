@@ -57,6 +57,16 @@ describe("yesterday window", () => {
   });
 });
 
+describe("yesterday window across a skipped midnight", () => {
+  it("ends where today starts when DST skips local midnight", () => {
+    expect(yesterdayWindowAt("2026-04-25T08:00:00Z", "Africa/Cairo")).toEqual({
+      dayKey: "2026-04-24",
+      start: "2026-04-23T22:00:00.000Z",
+      end: "2026-04-24T21:00:00.000Z",
+    });
+  });
+});
+
 describe("yesterday projection", () => {
   it("totals completed entries that started yesterday, newest first", () => {
     const projection = yesterdayProjection(

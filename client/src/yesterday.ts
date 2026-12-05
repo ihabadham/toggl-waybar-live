@@ -34,9 +34,11 @@ export const unavailableYesterdaySource: YesterdaySource = {
   entries: [],
 };
 
+// Yesterday ends where today starts. Deriving the end from yesterday's start
+// would overlap today when a DST jump skips local midnight.
 export function yesterdayWindowAt(instant: string | Date, timezone: string): DayWindow {
   const today = dayWindowAt(instant, timezone);
-  return dayWindowAt(new Date(Date.parse(today.start) - 1), timezone);
+  return { ...dayWindowAt(new Date(Date.parse(today.start) - 1), timezone), end: today.start };
 }
 
 function completedDuration(entry: NormalizedEntry): number {
