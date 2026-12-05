@@ -442,6 +442,7 @@ describe("month history view", () => {
     expect(view.history[0]).toMatchObject({
       value: "≥ 10h 00m",
       average: "— / day",
+      days: "≥ 2 tracked days",
       cue: "partial",
     });
   });
