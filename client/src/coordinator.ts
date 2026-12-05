@@ -978,6 +978,7 @@ export class ClientCoordinator {
       this.updateMonthState(
         applyMonthEntry(this.monthState, stopped.data, this.periodWindow(this.now())),
       );
+      this.history.applyConfirmedEntry(stopped.data);
       const next = setPending(applyRichStopResult(this.state, stopped.data, window), null);
       this.confirmStoppedEntry(target.id, next);
       this.commit(next, {
