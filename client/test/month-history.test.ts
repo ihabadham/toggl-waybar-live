@@ -151,6 +151,21 @@ describe("historical months", () => {
       completedSeconds: 0,
     });
   });
+  it("applies a confirmed stop to the month that holds the entry and keeps it ready", async () => {
+    const h = harness();
+    const running = { ...entry("7", "2026-11-30T20:00:00Z"), stop: null, durationSeconds: null };
+    h.setResult({ ok: true, data: [running], quota: { remaining: 50, resetsInSeconds: 600 } });
+    await h.history.refresh();
+    expect(h.history.snapshot()[0]).toMatchObject({ availability: "ready", completedSeconds: 0 });
+
+    h.history.applyConfirmedEntry(entry("7", "2026-11-30T20:00:00Z", 7_200));
+    expect(h.history.snapshot()[0]).toMatchObject({
+      availability: "ready",
+      completedSeconds: 7_200,
+      trackedDays: 1,
+    });
+  });
+
   it("keeps a month ready when a delete names an entry it never held", async () => {
     const h = harness();
     h.setResult({

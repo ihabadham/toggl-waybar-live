@@ -176,6 +176,19 @@ export class MonthHistory {
     }
   }
 
+  // A stop confirmed by Toggl is authoritative, so it updates the month that
+  // holds the entry without marking it stale; it also replays over a refresh
+  // already in flight.
+  applyConfirmedEntry(entry: NormalizedEntry): void {
+    const change = { action: "updated" as const, entry };
+    for (const month of this.currentMonths()) {
+      month.pendingChanges?.push(change);
+      if (month.entries.has(entry.id) || instantBelongsToMonth(entry.start, month.window)) {
+        this.applyChange(month, change);
+      }
+    }
+  }
+
   applyRelay(message: RelayMessage): void {
     if (message.type !== "entry.changed") return;
     for (const month of this.currentMonths()) {

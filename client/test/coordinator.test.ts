@@ -1434,6 +1434,42 @@ describe("client coordinator", () => {
     });
   });
 
+  it("updates last month's history when a timer that started then is stopped", async () => {
+    const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
+    const stopped = entry({
+      ...running,
+      stop: "2026-08-27T12:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-07" ? [running] : []),
+    );
+    const instance = coordinator(
+      api({
+        fetchMonth,
+        fetchCurrent: vi.fn(async () => success(running)),
+        stopTimeEntry: vi.fn(async () => success(stopped)),
+      }),
+      { initialCurrent: running },
+    );
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().history?.[0]).toMatchObject({
+      key: "2026-07",
+      availability: "ready",
+      completedSeconds: 0,
+    });
+
+    instance.setConnection("offline");
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+    expect(instance.snapshot().history?.[0]).toMatchObject({
+      key: "2026-07",
+      availability: "ready",
+      completedSeconds: 3_600,
+    });
+  });
+
   it("marks a 1,000-row month response partial", async () => {
     const monthEntries = Array.from({ length: 1_000 }, (_, index) =>
       entry({
