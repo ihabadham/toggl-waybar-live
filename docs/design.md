@@ -197,14 +197,17 @@ idempotent echo of the already-applied local result.
 Healthy operation is push-driven. A full Today/current reconciliation is
 limited to at most once per ten-minute window. While the relay is unavailable,
 a current-entry-only check may run in the alternating five-minute window. The
-optional month read runs only inside a full reconciliation, at most once per
-hour, after the core Today/current state succeeds and quota remains available.
+optional current-period read runs only inside a full reconciliation, at most
+once per hour, after the core Today/current state succeeds and quota remains
+available. Each of the two previous months has its own read, at most once per
+hour, started after daemon startup and after maintenance reconciliation through
+the same scheduler and quota gate.
 
-The scheduled-maintenance ceiling is 19 requests per hour: twelve requests
+The scheduled-maintenance ceiling is 21 requests per hour: twelve requests
 from six full Today/current reconciliations, six disconnected current checks,
-and one month read. This leaves eleven requests below Toggl's documented
-30-request sliding-window quota before user-triggered or conflict-confirmation
-traffic. Independently, the quota gate stops background work when Toggl reports
+one current-period read, and two previous-month reads. This leaves nine
+requests below Toggl's documented 30-request sliding-window quota before
+user-triggered or conflict-confirmation traffic. Independently, the quota gate stops background work when Toggl reports
 six or fewer requests remaining and honors the reported reset interval.
 
 Every Toggl REST operation passes through one scheduler. It allows one active
