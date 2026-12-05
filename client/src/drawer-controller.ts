@@ -271,13 +271,18 @@ export async function runDrawerController(
       return 1;
     }
 
-    // Without a usable area the drawer keeps its full-output geometry.
+    // A full-output drawer would run past the screen's bottom edge, so an
+    // unknown usable area stops the open like an unknown output does.
     let size: string | null = null;
     try {
       const workspaces = await sway("-t", "get_workspaces", "--raw");
       size = workspaces.exitCode === 0 ? usableAreaSize(workspaces.stdout, screen.name) : null;
     } catch {
       size = null;
+    }
+    if (size === null) {
+      writeError(`Unable to read the usable area of Sway output ${JSON.stringify(screen.name)}.\n`);
+      return 1;
     }
     const opened = await eww(
       "open",
@@ -286,7 +291,8 @@ export async function runDrawerController(
       drawerName,
       "--screen",
       screen.index,
-      ...(size === null ? [] : ["--size", size]),
+      "--size",
+      size,
     );
     if (opened.exitCode !== 0) {
       writeError(`Unable to open the Toggl drawer: ${failureMessage("eww", opened)}\n`);

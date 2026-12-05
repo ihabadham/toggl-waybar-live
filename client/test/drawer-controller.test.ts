@@ -46,6 +46,10 @@ function swayWorkspaces(
   return commandResult({ stdout: JSON.stringify(workspaces) });
 }
 
+function usableArea(output: string): DrawerCommandResult {
+  return swayWorkspaces({ output, visible: true, rect: { x: 0, y: 31, width: 1536, height: 833 } });
+}
+
 const getWorkspacesCall = { command: "swaymsg", arguments: ["-t", "get_workspaces", "--raw"] };
 
 function harness(
@@ -141,7 +145,7 @@ describe("drawer controller", () => {
         { focused: true, name: "HDMI-A-1" },
       ),
       commandResult(),
-      commandResult({ exitCode: 1, stderr: "workspaces unavailable" }),
+      usableArea("HDMI-A-1"),
       commandResult(),
       commandResult(),
       commandResult({ exitCode: 1, stderr: "binding modes unavailable" }),
@@ -157,7 +161,16 @@ describe("drawer controller", () => {
     );
     expect(calls[2]).toEqual(getWorkspacesCall);
     expect(calls[3]?.arguments).toEqual(
-      ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "1"),
+      ewwArguments(
+        "open",
+        "toggl-drawer",
+        "--id",
+        "toggl-drawer",
+        "--screen",
+        "1",
+        "--size",
+        "1536x833",
+      ),
     );
     expect(calls).toHaveLength(6);
   });
@@ -167,7 +180,7 @@ describe("drawer controller", () => {
       [
         swayOutputs({ focused: true, name: "DP-1" }),
         commandResult(),
-        commandResult(),
+        usableArea("DP-1"),
         commandResult(),
         commandResult(),
         commandResult({ stdout: '["default"]' }),
@@ -223,32 +236,29 @@ describe("drawer controller", () => {
     [JSON.stringify([{ output: "DP-1", visible: true, rect: { width: 1536.5, height: 833 } }])],
     [JSON.stringify([{ output: "DP-1", visible: false, rect: { width: 1536, height: 833 } }])],
     [JSON.stringify([{ output: "DP-9", visible: true, rect: { width: 1536, height: 833 } }])],
-  ])("keeps full-output geometry when the usable area is unknown %j", async (stdout) => {
-    const { calls, dependencies } = harness([
+  ])("refuses to open past the screen edge when the usable area is unknown %j", async (stdout) => {
+    const { calls, dependencies, errors } = harness([
       swayOutputs({ focused: true, name: "DP-1" }),
       commandResult(),
       commandResult({ stdout }),
-      commandResult(),
-      commandResult(),
-      commandResult({ stdout: '["default"]' }),
     ]);
 
-    expect(await runDrawerController(["open"], dependencies)).toBe(0);
-    expect(calls[3]?.arguments).toEqual(
-      ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "0"),
-    );
+    expect(await runDrawerController(["open"], dependencies)).toBe(1);
+    expect(calls).toHaveLength(3);
+    expect(errors.join("")).toContain('usable area of Sway output "DP-1"');
   });
 
-  it("still opens when workspace discovery throws", async () => {
-    const { dependencies, run } = harness([]);
-    const results = [
+  it("refuses to open when workspace discovery fails or throws", async () => {
+    const failed = harness([
       swayOutputs({ focused: true, name: "DP-1" }),
       commandResult(),
-      undefined,
-      commandResult(),
-      commandResult(),
-      commandResult({ stdout: '["default"]' }),
-    ];
+      commandResult({ exitCode: 1, stderr: "workspaces unavailable" }),
+    ]);
+    expect(await runDrawerController(["open"], failed.dependencies)).toBe(1);
+    expect(failed.calls).toHaveLength(3);
+
+    const { dependencies, errors, run } = harness([]);
+    const results = [swayOutputs({ focused: true, name: "DP-1" }), commandResult(), undefined];
     run.mockImplementation(async () => {
       const result = results.shift();
       if (result === undefined) {
@@ -256,18 +266,16 @@ describe("drawer controller", () => {
       }
       return result;
     });
-
-    expect(await runDrawerController(["open"], dependencies)).toBe(0);
-    expect(run.mock.calls[3]?.[1]).toEqual(
-      ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "0"),
-    );
+    expect(await runDrawerController(["open"], dependencies)).toBe(1);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(errors.join("")).toContain("usable area");
   });
 
   it("does not let optional mode discovery fail an otherwise successful open", async () => {
     const { calls, dependencies, errors } = harness([
       swayOutputs({ focused: true, name: "DP-1" }),
       commandResult(),
-      commandResult(),
+      usableArea("DP-1"),
       commandResult(),
       commandResult(),
       commandResult({ stdout: '{"default":true}' }),
@@ -303,7 +311,7 @@ describe("drawer controller", () => {
     const { dependencies, errors, run } = harness([
       swayOutputs({ focused: true, name: "DP-1" }),
       commandResult(),
-      commandResult(),
+      usableArea("DP-1"),
       commandResult({ exitCode: 1, stderr: "could not open window" }),
     ]);
 
@@ -316,7 +324,7 @@ describe("drawer controller", () => {
     const { calls, dependencies, errors } = harness([
       swayOutputs({ focused: true, name: "DP-1" }),
       commandResult(),
-      commandResult(),
+      usableArea("DP-1"),
       commandResult(),
       commandResult({ exitCode: 1, stderr: "reveal failed" }),
       commandResult({ exitCode: 1, stderr: "cleanup close failed" }),
@@ -336,7 +344,16 @@ describe("drawer controller", () => {
       getWorkspacesCall,
       {
         command: "eww",
-        arguments: ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "0"),
+        arguments: ewwArguments(
+          "open",
+          "toggl-drawer",
+          "--id",
+          "toggl-drawer",
+          "--screen",
+          "0",
+          "--size",
+          "1536x833",
+        ),
       },
       {
         command: "eww",
@@ -395,7 +412,7 @@ describe("drawer controller", () => {
             commandResult({ stdout }),
             swayOutputs({ focused: true, name: "DP-3" }),
             commandResult(),
-            commandResult(),
+            usableArea("DP-3"),
             commandResult(),
             commandResult(),
             commandResult({ stdout: '["default"]' }),
@@ -431,7 +448,16 @@ describe("drawer controller", () => {
         getWorkspacesCall,
         {
           command: "eww",
-          arguments: ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "0"),
+          arguments: ewwArguments(
+            "open",
+            "toggl-drawer",
+            "--id",
+            "toggl-drawer",
+            "--screen",
+            "0",
+            "--size",
+            "1536x833",
+          ),
         },
         {
           command: "eww",
