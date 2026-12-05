@@ -19,6 +19,17 @@ describe("local month windows", () => {
     });
   });
 
+  it("ends a month at the next month's start when DST skipped its local midnight", () => {
+    const october = monthWindowAt("2023-10-15T12:00:00Z", "America/Asuncion");
+    const november = monthWindowAt("2023-11-15T12:00:00Z", "America/Asuncion");
+    expect(october).toEqual({
+      monthKey: "2023-10",
+      start: "2023-10-01T04:00:00.000Z",
+      end: "2023-11-01T03:00:00.000Z",
+    });
+    expect(october.end).toBe(november.start);
+  });
+
   it("uses start-inclusive and end-exclusive membership", () => {
     const window = monthWindowAt("2026-08-15T12:00:00Z", "Africa/Cairo");
 

@@ -30,12 +30,17 @@ export function periodWindowAt(
 
   const monthStart = local.startOf("month");
   const localWeekday = local.weekday % 7;
-  const weekStart = local.startOf("day").minus({
-    days: (localWeekday - beginningOfWeek + 7) % 7,
-  });
+  const weekStart = local
+    .startOf("day")
+    .minus({
+      days: (localWeekday - beginningOfWeek + 7) % 7,
+    })
+    .startOf("day");
   const start = DateTime.min(monthStart, weekStart);
-  const weekEnd = weekStart.plus({ days: 7 });
-  const end = monthStart.plus({ months: 1 });
+  // Boundaries are the next period's start, not start plus a length, so a DST
+  // jump over local midnight cannot make adjacent periods overlap.
+  const weekEnd = weekStart.plus({ days: 7 }).startOf("day");
+  const end = monthStart.plus({ months: 1 }).startOf("month");
   const serialize = (value: DateTime): string => {
     const serialized = value.toUTC().toISO();
     if (serialized === null) {
