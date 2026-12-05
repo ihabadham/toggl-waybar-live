@@ -284,9 +284,15 @@ describe("daily average", () => {
       { ...entry("4", "2026-11-09T10:00:00Z"), stop: null, durationSeconds: null },
     ];
     expect(dailyAverage([entry("zero", "2026-11-01T10:00:00Z", 0)], "Africa/Cairo")).toEqual({
-      trackedDays: 1,
+      trackedDays: 0,
       averageDailySeconds: 0,
     });
+    expect(
+      dailyAverage(
+        [entry("a", "2026-11-02T08:00:00Z", 7_200), entry("zero", "2026-11-03T08:00:00Z", 0)],
+        "Africa/Cairo",
+      ),
+    ).toEqual({ trackedDays: 1, averageDailySeconds: 7_200 });
     expect(dailyAverage(entries, "Africa/Cairo")).toEqual({
       trackedDays: 2,
       averageDailySeconds: 7_200,

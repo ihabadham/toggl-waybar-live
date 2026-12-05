@@ -251,8 +251,8 @@ Today and month history share the detail area; opening one closes the other, and
 
 Week and month cards also show the average per tracked day. Averages follow
 [Toggl Track Reports](https://support.toggl.com/en-us/article/summary-report-1emjk2m/):
-completed duration divided by distinct entry start dates in the configured timezone,
-including tracked weekends. A running timer contributes to the live current-period
+completed duration divided by the distinct start dates, in the configured timezone,
+of completed entries with tracked time, including tracked weekends. A running timer contributes to the live current-period
 total, but joins the average after it stops.
 
 Historical reads run in the background at most once per month per hour, through
