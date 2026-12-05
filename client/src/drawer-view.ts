@@ -184,7 +184,7 @@ function historyView(history: ControlMonthProjection[]): DrawerHistoryMonth[] {
     days:
       period.availability === "unavailable"
         ? "Waiting for sync"
-        : `${period.trackedDays ?? 0} tracked ${(period.trackedDays ?? 0) === 1 ? "day" : "days"}`,
+        : `${period.partial ? "≥ " : ""}${period.trackedDays ?? 0} tracked ${(period.trackedDays ?? 0) === 1 ? "day" : "days"}`,
   }));
 }
 
