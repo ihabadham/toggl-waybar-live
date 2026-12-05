@@ -124,7 +124,9 @@ daylight-saving changes.
 ### Local presentation and controls
 
 Each Waybar output runs one small, long-lived renderer. A renderer reads shared
-local state and emits Waybar JSON once per second. It performs no network
+local state and emits Waybar JSON once per second. When Waybar stops reading,
+the renderer skips frames instead of queueing them, then resumes with the
+latest state, so a stall cannot grow its memory. It performs no network
 requests and owns no credentials. Multiple renderers therefore cost no Toggl
 requests and create no additional WebSockets.
 
