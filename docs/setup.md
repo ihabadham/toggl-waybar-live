@@ -247,6 +247,20 @@ The production-only branch setting follows Cloudflare's [build branch
 controls](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/).
 
 
+### Yesterday
+
+The **Yesterday** card sits between Today and This Week and shows yesterday's
+total and entry count in the configured timezone. Click it to list yesterday's
+entries in the same timeline Today uses; Today, Yesterday, and month history
+share the detail area, so opening one closes the others. Reopening the drawer
+starts with all three collapsed.
+
+Yesterday uses entries the daemon already holds for the current week and month,
+or for the previous month on the first day of a month, so it adds no Toggl
+requests. Entries count toward the day they started, as in Toggl Reports; a
+timer still running from yesterday stays on yesterday's timeline and adds its
+live time to yesterday's total. The timeline lists the 30 most recent entries.
+
 ### Previous months and daily averages
 
 Click the **This Month** card to reveal the two completed calendar months,

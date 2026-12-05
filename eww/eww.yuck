@@ -3,10 +3,11 @@
 
 (defvar drawer_revealed false)
 (defvar today_expanded false)
+(defvar yesterday_expanded false)
 (defvar month_history_expanded false)
 
 (deflisten toggl_view
-  :initial "{\"version\":1,\"status\":\"offline\",\"connection\":\"offline\",\"confidence\":\"uncertain\",\"current\":null,\"today\":\"00:00:00\",\"todayEntryCount\":0,\"todayEntryCountLabel\":\"0 entries\",\"todayEntries\":[],\"todayEntriesOmitted\":0,\"todayEntriesOmittedLabel\":\"\",\"week\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"month\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"pending\":null,\"error\":\"Toggl daemon unavailable\",\"presets\":[],\"monthAverage\":\"— / day\",\"weekAverage\":\"— / day\",\"history\":[]}"
+  :initial "{\"version\":1,\"status\":\"offline\",\"connection\":\"offline\",\"confidence\":\"uncertain\",\"current\":null,\"today\":\"00:00:00\",\"todayEntryCount\":0,\"todayEntryCountLabel\":\"0 entries\",\"todayEntries\":[],\"todayEntriesOmitted\":0,\"todayEntriesOmittedLabel\":\"\",\"week\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"month\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"pending\":null,\"error\":\"Toggl daemon unavailable\",\"presets\":[],\"monthAverage\":\"— / day\",\"weekAverage\":\"— / day\",\"yesterday\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\",\"entryCountLabel\":\"Waiting for sync\",\"entries\":[],\"entriesOmittedLabel\":\"\"},\"history\":[]}"
   `"__TOGGL_WAYBAR_EXECUTABLE__" watch`)
 
 ; Eww #1451 can lose :visible updates while the drawer is closed. Non-animated
@@ -292,7 +293,7 @@
         :class "today-toggle"
         :hexpand true
         :timeout "2s"
-        :onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true} month_history_expanded=false"
+        :onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true} yesterday_expanded=false month_history_expanded=false"
         (box :class "today-toggle-content" :hexpand true :space-evenly false
           (box :hexpand true :orientation "vertical" :space-evenly false
             (label
@@ -315,6 +316,24 @@
             :halign "end"
             :show-truncated false
             :text {today_expanded ? "⌃" : "⌄"})))
+      (button
+        :class "period-card yesterday-card ${toggl_view.yesterday.availability}"
+        :width 150
+        :timeout "2s"
+        :tooltip "Show yesterday's entries"
+        :onclick "${EWW_CMD} update yesterday_expanded=${yesterday_expanded ? false : true} today_expanded=false month_history_expanded=false"
+        (box :space-evenly false
+          (box :orientation "vertical" :space-evenly false :hexpand true
+            (label :class "glance-label" :halign "start" :show-truncated false :text "YESTERDAY")
+            (label :class "glance-value period" :halign "start" :show-truncated false :text {toggl_view.yesterday.value})
+            (label :class "entry-count" :halign "start" :show-truncated false :text {toggl_view.yesterday.entryCountLabel})
+            (revealer :reveal {toggl_view.yesterday.cue != ""} :transition "none"
+              (label :class "period-cue" :halign "start" :show-truncated false :text {toggl_view.yesterday.cue})))
+          (label
+            :class "chevron"
+            :halign "end"
+            :show-truncated false
+            :text {yesterday_expanded ? "⌃" : "⌄"})))
       (box
         :class "period-card week-card ${toggl_view.week.availability}"
         :orientation "vertical"
@@ -346,7 +365,7 @@
         :width 172
         :timeout "2s"
         :tooltip "Show the previous two completed months"
-        :onclick "${EWW_CMD} update month_history_expanded=${month_history_expanded ? false : true} today_expanded=false"
+        :onclick "${EWW_CMD} update month_history_expanded=${month_history_expanded ? false : true} today_expanded=false yesterday_expanded=false"
         ; Same anatomy and disclosure chevron as Today, so the cards share a height.
         (box :space-evenly false
           (box :orientation "vertical" :space-evenly false :hexpand true
@@ -402,7 +421,41 @@
             :class "omitted-entries"
             :halign "start"
             :show-truncated false
-            :text {toggl_view.todayEntriesOmittedLabel}))))))
+            :text {toggl_view.todayEntriesOmittedLabel}))))
+    (revealer
+      :reveal yesterday_expanded
+      :transition "slidedown"
+      :duration "150ms"
+      (box
+        :class "today-timeline"
+        :orientation "vertical"
+        :space-evenly false
+        (revealer
+          :reveal {toggl_view.yesterday.availability == "unavailable"}
+          :transition "none"
+          (label
+            :class "empty-today"
+            :halign "start"
+            :show-truncated false
+            :text "Yesterday's entries appear after Toggl synchronizes."))
+        (revealer
+          :reveal {toggl_view.yesterday.availability != "unavailable" && arraylength(toggl_view.yesterday.entries) == 0}
+          :transition "none"
+          (label
+            :class "empty-today"
+            :halign "start"
+            :show-truncated false
+            :text "No time entries yesterday."))
+        (for entry in {toggl_view.yesterday.entries}
+          (today-entry-row :entry entry))
+        (revealer
+          :reveal {toggl_view.yesterday.entriesOmittedLabel != ""}
+          :transition "none"
+          (label
+            :class "omitted-entries"
+            :halign "start"
+            :show-truncated false
+            :text {toggl_view.yesterday.entriesOmittedLabel}))))))
 
 (defwidget toggl-panel []
   (box

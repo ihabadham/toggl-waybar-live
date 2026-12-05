@@ -13,7 +13,7 @@ export type ControlSnapshotBase = Omit<
   "todayEntries" | "todayEntryCount" | "todayEntriesOmitted"
 >;
 
-function compareEntryIds(left: string, right: string): number {
+export function compareEntryIds(left: string, right: string): number {
   if (left.length !== right.length) {
     return left.length - right.length;
   }

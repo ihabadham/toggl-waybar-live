@@ -4,6 +4,7 @@ import type { ControlMonthProjection } from "./control-protocol.js";
 import { instantBelongsToMonth, type MonthWindow, monthWindowAt } from "./month-window.js";
 import type { ApiResult, RichTogglEntry } from "./toggl-api.js";
 import type { CoordinatorRequestScheduler } from "./toggl-request-scheduler.js";
+import type { YesterdaySource } from "./yesterday.js";
 
 const refreshIntervalMilliseconds = 60 * 60 * 1_000;
 const maximumReadsPerHour = 2;
@@ -98,6 +99,28 @@ export class MonthHistory {
     });
   }
 
+  private projectedAvailability(month: CachedMonth): ControlMonthProjection["availability"] {
+    const expired =
+      month.synchronizedAt !== null &&
+      this.options.now().getTime() - Date.parse(month.synchronizedAt) >=
+        refreshIntervalMilliseconds;
+    return month.availability === "ready" && expired ? "stale" : month.availability;
+  }
+
+  // Supplies yesterday's entries when yesterday fell in a completed month.
+  sourceContaining(instant: string): YesterdaySource | null {
+    const month = this.currentMonths().find((candidate) =>
+      instantBelongsToMonth(instant, candidate.window),
+    );
+    if (month === undefined) return null;
+    return {
+      availability: this.projectedAvailability(month),
+      partial: month.partial,
+      synchronizedAt: month.synchronizedAt,
+      entries: month.entries.values(),
+    };
+  }
+
   snapshot(): ControlMonthProjection[] {
     return this.currentMonths().map((month) => {
       let completedSeconds = 0;
@@ -109,12 +132,8 @@ export class MonthHistory {
         }
       }
       const average = dailyAverage(month.entries.values(), this.options.timezone);
-      const expired =
-        month.synchronizedAt !== null &&
-        this.options.now().getTime() - Date.parse(month.synchronizedAt) >=
-          refreshIntervalMilliseconds;
       return {
-        availability: month.availability === "ready" && expired ? "stale" : month.availability,
+        availability: this.projectedAvailability(month),
         partial: month.partial,
         key: month.window.monthKey,
         completedSeconds,

@@ -215,7 +215,7 @@ replace the current timer's error state.
 To inspect aggregates without entry descriptions, read the drawer projection:
 
 ```sh
-~/.local/bin/toggl-waybar watch | jq -c '{history, weekAverage, monthAverage}'
+~/.local/bin/toggl-waybar watch | jq -c '{history, weekAverage, monthAverage, yesterday: (.yesterday | {value, entryCountLabel})}'
 ```
 
 Daily averages exclude running entries. Partial lists suppress averages; a

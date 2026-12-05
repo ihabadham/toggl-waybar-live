@@ -108,7 +108,12 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
+        arguments: ewwArguments(
+          "update",
+          "today_expanded=false",
+          "yesterday_expanded=false",
+          "month_history_expanded=false",
+        ),
       },
       getWorkspacesCall,
       {
@@ -157,7 +162,12 @@ describe("drawer controller", () => {
       arguments: ["-t", "get_outputs", "--raw"],
     });
     expect(calls[1]?.arguments).toEqual(
-      ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
+      ewwArguments(
+        "update",
+        "today_expanded=false",
+        "yesterday_expanded=false",
+        "month_history_expanded=false",
+      ),
     );
     expect(calls[2]).toEqual(getWorkspacesCall);
     expect(calls[3]?.arguments).toEqual(
@@ -198,7 +208,12 @@ describe("drawer controller", () => {
     });
     expect(calls[1]).toEqual({
       command: "/home/test/.local/bin/eww",
-      arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
+      arguments: ewwArguments(
+        "update",
+        "today_expanded=false",
+        "yesterday_expanded=false",
+        "month_history_expanded=false",
+      ),
     });
     expect(calls[2]?.arguments).toEqual([
       "--socket",
@@ -300,7 +315,12 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
+        arguments: ewwArguments(
+          "update",
+          "today_expanded=false",
+          "yesterday_expanded=false",
+          "month_history_expanded=false",
+        ),
       },
     ]);
     expect(errors.join("")).toContain("Unable to reset the Today disclosure");
@@ -339,7 +359,12 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
+        arguments: ewwArguments(
+          "update",
+          "today_expanded=false",
+          "yesterday_expanded=false",
+          "month_history_expanded=false",
+        ),
       },
       getWorkspacesCall,
       {
@@ -443,7 +468,12 @@ describe("drawer controller", () => {
         },
         {
           command: "eww",
-          arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
+          arguments: ewwArguments(
+            "update",
+            "today_expanded=false",
+            "yesterday_expanded=false",
+            "month_history_expanded=false",
+          ),
         },
         getWorkspacesCall,
         {
@@ -614,12 +644,12 @@ describe("Eww source assets", () => {
     const glance = sourceSection(yuck, "(defwidget glance-and-history", "(defwidget toggl-panel");
     const window = sourceSection(yuck, "(defwindow toggl-drawer");
 
-    expect(yuck.match(/:onclick/g)).toHaveLength(6);
+    expect(yuck.match(/:onclick/g)).toHaveLength(7);
     expect(controls.match(/:timeout "15s"/g)).toHaveLength(2);
     expect(preset).toContain(':timeout "15s"');
     expect(glance).toContain(':timeout "2s"');
     expect(glance).toContain(
-      `:onclick "\${EWW_CMD} update today_expanded=\${today_expanded ? false : true} month_history_expanded=false"`,
+      `:onclick "\${EWW_CMD} update today_expanded=\${today_expanded ? false : true} yesterday_expanded=false month_history_expanded=false"`,
     );
     expect(window).toContain(':timeout "2s"');
   });
@@ -644,6 +674,14 @@ describe("Eww source assets", () => {
       monthAverage: "— / day",
       weekAverage: "— / day",
       history: [],
+      yesterday: {
+        availability: "unavailable",
+        value: "—",
+        cue: "",
+        entryCountLabel: "Waiting for sync",
+        entries: [],
+        entriesOmittedLabel: "",
+      },
       week: { availability: "unavailable", value: "—", cue: "" },
       month: { availability: "unavailable", value: "—", cue: "" },
       pending: null,
@@ -707,6 +745,18 @@ describe("Eww source assets", () => {
     expect(glance).toContain(':text "TODAY"');
     expect(glance).toContain("toggl_view.todayEntryCountLabel");
     expect(glance).toContain(":reveal today_expanded");
+    expect(yuck).toContain("(defvar yesterday_expanded false)");
+    expect(glance).toContain(
+      `:class "period-card yesterday-card \${toggl_view.yesterday.availability}"`,
+    );
+    expect(glance).toContain(
+      `:onclick "\${EWW_CMD} update yesterday_expanded=\${yesterday_expanded ? false : true} today_expanded=false month_history_expanded=false"`,
+    );
+    expect(glance).toContain(":reveal yesterday_expanded");
+    expect(glance).toContain("toggl_view.yesterday.entries");
+    expect(glance).toContain("toggl_view.yesterday.entriesOmittedLabel");
+    expect(glance.indexOf(':text "TODAY"')).toBeLessThan(glance.indexOf(':text "YESTERDAY"'));
+    expect(glance.indexOf(':text "YESTERDAY"')).toBeLessThan(glance.indexOf(':text "THIS WEEK"'));
     expect(glance).toContain(':transition "slidedown"');
     expect(glance).toContain(':duration "150ms"');
     expect(glance).toContain(":reveal {toggl_view.todayEntryCount == 0}");

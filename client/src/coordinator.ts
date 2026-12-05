@@ -57,6 +57,12 @@ import {
 } from "./state.js";
 import type { ApiResult, RichTogglEntry, TogglApi } from "./toggl-api.js";
 import type { CoordinatorRequestScheduler } from "./toggl-request-scheduler.js";
+import {
+  unavailableYesterdaySource,
+  type YesterdaySource,
+  yesterdayProjection,
+  yesterdayWindowAt,
+} from "./yesterday.js";
 
 const toggleSuppressionMilliseconds = 800;
 const monthRefreshIntervalMilliseconds = 60 * 60 * 1_000;
@@ -252,6 +258,7 @@ export class ClientCoordinator {
       completedTodaySeconds: completedSeconds(this.state.entries),
       currentContributesToToday: this.state.currentContributesToToday,
       history: this.history.snapshot(),
+      yesterday: this.yesterdayAt(generatedAt, monthWindow),
       month: {
         ...this.periodAverage((start) => instantBelongsToMonth(start, monthWindow)),
         availability: this.monthState.availability,
@@ -580,6 +587,23 @@ export class ClientCoordinator {
 
   refreshHistory(): Promise<void> {
     return this.history.refresh();
+  }
+
+  private yesterdayAt(generatedAt: string, periodWindow: PeriodWindow) {
+    const window = yesterdayWindowAt(generatedAt, this.options.timezone);
+    const source: YesterdaySource =
+      Date.parse(window.start) >= Date.parse(periodWindow.start)
+        ? {
+            availability: this.monthState.availability,
+            partial: this.monthState.partial,
+            synchronizedAt: this.monthState.synchronizedAt,
+            entries: this.monthState.entries.values(),
+          }
+        : (this.history.sourceContaining(window.start) ?? unavailableYesterdaySource);
+    return yesterdayProjection(window, source, this.state.current, [
+      this.monthState.entries.values(),
+      this.state.entries.values(),
+    ]);
   }
 
   private periodAverage(includes: (start: string) => boolean) {

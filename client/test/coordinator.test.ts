@@ -1434,6 +1434,76 @@ describe("client coordinator", () => {
     });
   });
 
+  it("projects yesterday from the current period's entries with their colors", async () => {
+    const earlyYesterday = entry({
+      id: "y-1",
+      start: "2026-08-25T21:30:00Z",
+      stop: "2026-08-25T22:00:00Z",
+      durationSeconds: 1_800,
+      taskName: "Controls",
+    });
+    const lateYesterday = entry({
+      id: "y-2",
+      projectColor: null,
+      start: "2026-08-26T15:00:00Z",
+      stop: "2026-08-26T16:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const dayBefore = entry({
+      id: "y-0",
+      start: "2026-08-25T20:00:00Z",
+      stop: "2026-08-25T20:30:00Z",
+      durationSeconds: 1_800,
+    });
+    const instance = coordinator(
+      api({ fetchMonth: vi.fn(async () => success([dayBefore, earlyYesterday, lateYesterday])) }),
+    );
+
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "unavailable",
+      key: "2026-08-26",
+    });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      key: "2026-08-26",
+      completedSeconds: 5_400,
+      entryCount: 2,
+      entries: [
+        { id: "y-2", projectColor: "#c9806b", taskName: null },
+        { id: "y-1", projectColor: "#c9806b", taskName: "Controls" },
+      ],
+    });
+  });
+
+  it("projects yesterday from cached history on the first day of a month and week", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const lastDay = entry({
+      id: "oct-31",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T11:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [lastDay] : []),
+    );
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock });
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "unavailable",
+      key: "2026-10-31",
+    });
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      key: "2026-10-31",
+      completedSeconds: 7_200,
+      entryCount: 1,
+      entries: [{ id: "oct-31" }],
+    });
+  });
+
   it("updates last month's history when a timer that started then is stopped", async () => {
     const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
     const stopped = entry({
