@@ -150,7 +150,7 @@ export class MonthHistory {
               .map((e) => [e.id, e]),
           );
           // Relay changes carry no time to order against the fetched list, so a
-          // month they touched is shown stale and fetched again on the next pass.
+          // month they touched stays stale until its next hourly read.
           let replayed = false;
           for (const change of month.pendingChanges ?? []) {
             replayed ||=
@@ -161,7 +161,6 @@ export class MonthHistory {
           }
           month.partial = result.data.length >= 1_000;
           month.availability = replayed ? "stale" : "ready";
-          if (replayed) month.attemptedAt = null;
           month.synchronizedAt = this.options.now().toISOString();
         }
       } catch {

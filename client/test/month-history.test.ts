@@ -217,9 +217,10 @@ describe("historical months", () => {
     });
   });
 
-  it("replays an in-flight edit onto the fetched baseline and refetches the month", async () => {
+  it("replays an in-flight edit onto the fetched baseline and keeps the hourly read schedule", async () => {
     let resolve!: (value: ApiResult<RichTogglEntry[]>) => void;
     let started!: () => void;
+    let fetches = 0;
     const start = new Promise<void>((r) => {
       started = r;
     });
@@ -234,6 +235,7 @@ describe("historical months", () => {
       recordQuota: () => {},
       publish: () => {},
       fetchMonth: async () => {
+        fetches += 1;
         started();
         return result;
       },
@@ -274,8 +276,8 @@ describe("historical months", () => {
     expect(history.snapshot()[0]?.completedSeconds).toBe(7_200);
 
     await history.refresh();
-    expect(history.snapshot()[0]?.availability).toBe("ready");
-    expect(history.snapshot()[0]?.completedSeconds).toBe(10_800);
+    expect(fetches).toBe(2);
+    expect(history.snapshot()[0]?.availability).toBe("stale");
   });
 });
 
