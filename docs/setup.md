@@ -199,7 +199,11 @@ The unit keeps Eww in the foreground with the Wayland backend and belongs to the
 graphical session. The installer never invokes a package manager, reloads or
 starts systemd, or changes Sway or Waybar files. The config lives under
 `${XDG_CONFIG_HOME:-$HOME/.config}/toggl-waybar-live/eww/`. Rerun the command
-after upgrading the checkout whenever drawer code or Eww assets change.
+after upgrading the checkout whenever drawer code or Eww assets change, then run
+`systemctl --user restart toggl-waybar-drawer.service` after restarting the core
+service. The restart replaces the drawer's running watch process, which an older
+CLI would otherwise keep, and that older process cannot read a newer daemon's
+snapshot fields.
 
 Enable the optional service after installation:
 
