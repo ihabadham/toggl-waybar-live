@@ -151,6 +151,34 @@ describe("historical months", () => {
       completedSeconds: 0,
     });
   });
+  it("keeps a month ready when a delete names an entry it never held", async () => {
+    const h = harness();
+    h.setResult({
+      ok: true,
+      data: [entry("1", "2026-11-02T10:00:00Z")],
+      quota: { remaining: 50, resetsInSeconds: 600 },
+    });
+    await h.history.refresh();
+    h.history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: { id: "99", workspaceId: "1", userId: "2" } },
+    });
+    expect(h.history.snapshot().map((m) => [m.availability, m.completedSeconds])).toEqual([
+      ["ready", 3_600],
+      ["ready", 0],
+    ]);
+    h.history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: { id: "1", workspaceId: "1", userId: "2" } },
+    });
+    expect(h.history.snapshot().map((m) => [m.availability, m.completedSeconds])).toEqual([
+      ["stale", 0],
+      ["ready", 0],
+    ]);
+  });
+
   it("does not replace a completed history entry with a late running update", async () => {
     const h = harness();
     h.setResult({

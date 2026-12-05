@@ -185,7 +185,9 @@ export class MonthHistory {
       month.pendingChanges?.push(message.change);
       if (!known && !belongs && action !== "deleted") continue;
       this.applyChange(month, message.change);
-      if (month.synchronizedAt !== null) month.availability = "stale";
+      // A delete of an entry this month never held leaves its totals intact;
+      // it is still applied so an in-flight refresh can replay it.
+      if ((known || belongs) && month.synchronizedAt !== null) month.availability = "stale";
     }
   }
 }
