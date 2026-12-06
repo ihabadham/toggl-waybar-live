@@ -52,11 +52,32 @@ export function applyMonthEntry(
     return state;
   }
   if (instantBelongsToPeriod(entry.start, window)) {
-    entries.set(entry.id, entry);
+    entries.set(entry.id, withKnownDetails(entry, existing));
   } else {
     entries.delete(entry.id);
   }
   return { ...state, entries };
+}
+
+// The current-entry endpoint omits project names and colors that the list
+// read already delivered; keep them while the entry stays in the same project.
+function withKnownDetails(
+  entry: NormalizedEntry,
+  existing: NormalizedEntry | undefined,
+): NormalizedEntry {
+  if (existing === undefined || existing.projectId !== entry.projectId) {
+    return entry;
+  }
+  const known = existing as NormalizedEntry & { projectColor?: unknown; taskName?: unknown };
+  const next = entry as NormalizedEntry & { projectColor?: unknown; taskName?: unknown };
+  return {
+    ...entry,
+    projectName: entry.projectName ?? existing.projectName,
+    ...(next.projectColor == null && known.projectColor != null
+      ? { projectColor: known.projectColor }
+      : {}),
+    ...(next.taskName == null && known.taskName != null ? { taskName: known.taskName } : {}),
+  } as NormalizedEntry;
 }
 
 export function applyMonthRelayMessage(
