@@ -99,19 +99,16 @@ npm install
 ./scripts/configure-drawer  # optional; requires Eww
 systemctl --user daemon-reload
 systemctl --user restart toggl-waybar-live.service
-renderer="${XDG_DATA_HOME:-$HOME/.local/share}/toggl-waybar-live/client/renderer.mjs"
-pkill -P "$(pgrep -d, -x waybar)" -f " $(printf '%s' "$renderer" | sed 's/[][\\.*^$+?(){}|]/\\&/g')\$"
 systemctl --user restart toggl-waybar-drawer.service  # if installed
 ```
 
-Waybar keeps each renderer process running, so stop them after the daemon
-restart. The command stops only Waybar's child processes whose command line
-ends with that file, whatever Node executable runs it; the `sed` escapes the
-path, which `pkill` reads as a pattern. With
-the example module's `restart-interval`, Waybar starts each one again within
-five seconds from the refreshed bundle. An older renderer cannot
-read a newer daemon's runtime fields and would show the bar as offline.
-The drawer service restart does the same for the drawer's watch process.
+Then restart Waybar itself, the way your session starts it: for example
+`systemctl --user restart waybar.service` when it runs as a user service, or
+your compositor's command that relaunches its bars. Waybar keeps each renderer
+process running across a daemon restart and across its own `SIGUSR2` reload,
+and an older renderer cannot read a newer daemon's runtime fields: while a
+timer started yesterday is running, it would show the bar as offline.
+The drawer service restart above replaces the drawer's watch process.
 Restart any other `toggl-waybar watch` you run yourself too: an older watch
 rejects a newer daemon's snapshot fields and keeps reconnecting without data.
 
