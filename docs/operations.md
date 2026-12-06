@@ -152,7 +152,9 @@ production quota:
 3. Open and close the drawer by right click, `Super+Shift+T`, Escape, backdrop,
    and the repeated shortcut. Confirm Stop leaves it open and a successful
    preset resume closes it.
-4. While running, confirm Quick Resume remains visible but disabled. Stop the
+4. While running, with every drawer section collapsed, confirm Quick Resume
+   remains visible but disabled, and that it folds away while a section is
+   open and returns when the section closes. Stop the
    timer, resume a selected row, and confirm its description and project/task
    context were preserved.
 5. Expand Today and verify the live total, entry count, newest-first ranges,
