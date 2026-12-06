@@ -174,7 +174,9 @@ export class MonthHistory {
                 instantBelongsToMonth(change.entry.start, month.window));
             if (!month.partial) this.applyChange(month, change);
           }
-          month.availability = replayed ? "stale" : "ready";
+          // A capped list cannot take the edit, so its lower bound may no longer
+          // hold; it shows as unsynchronized until the next read.
+          month.availability = !replayed ? "ready" : month.partial ? "unavailable" : "stale";
           month.synchronizedAt = this.options.now().toISOString();
         }
       } catch {
@@ -223,7 +225,9 @@ export class MonthHistory {
       if (!month.partial) this.applyChange(month, message.change);
       // A delete of an entry this month never held leaves its totals intact;
       // it is still applied so an in-flight refresh can replay it.
-      if ((known || belongs) && month.synchronizedAt !== null) month.availability = "stale";
+      if ((known || belongs) && month.synchronizedAt !== null) {
+        month.availability = month.partial ? "unavailable" : "stale";
+      }
     }
   }
 }

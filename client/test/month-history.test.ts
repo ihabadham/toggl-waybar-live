@@ -87,7 +87,7 @@ describe("historical months", () => {
     await h.history.refresh();
     expect(h.requests).toHaveLength(4);
   });
-  it("keeps a capped month's fetched lower bound and only marks relay edits stale", async () => {
+  it("withholds a capped month's lower bound after a relay edit until the next read", async () => {
     const h = harness();
     const rows = Array.from({ length: 1_000 }, (_, index) =>
       entry(`cap-${index}`, "2026-11-02T10:00:00Z", 60),
@@ -102,9 +102,8 @@ describe("historical months", () => {
       change: { action: "updated", entry: entry("cap-1", "2026-11-02T10:00:00Z", 36_000) },
     });
     expect(h.history.snapshot()[0]).toMatchObject({
-      availability: "stale",
+      availability: "unavailable",
       partial: true,
-      completedSeconds: 60_000,
     });
   });
 
