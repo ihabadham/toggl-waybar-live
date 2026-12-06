@@ -636,10 +636,9 @@ export class ClientCoordinator {
     }
     const history = this.history.sourceContaining(window.start);
     if (history !== null) sources.push(history);
-    // Prefer complete over capped, then ready over stale, then the most recent
-    // synchronization, since either cache can hold the newer edit.
-    const rank = (candidate: YesterdaySource) =>
-      (candidate.partial ? 0 : 2) + (candidate.availability === "ready" ? 1 : 0);
+    // Prefer complete over capped, then the most recent read, since either
+    // cache can hold the newer edit regardless of how each ages.
+    const rank = (candidate: YesterdaySource) => (candidate.partial ? 0 : 1);
     // A cache last synchronized before yesterday began never covered it.
     const source =
       sources
