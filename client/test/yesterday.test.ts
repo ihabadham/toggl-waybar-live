@@ -157,6 +157,15 @@ describe("yesterday projection", () => {
     ]);
   });
 
+  it("does not borrow an implausibly long project name", () => {
+    const details = projectDetailsFrom([
+      [entry({ id: "90", projectId: "77", projectName: "P".repeat(256) })],
+      [entry({ id: "91", projectId: "78", projectName: "P".repeat(255) })],
+    ]);
+    expect(details.name("77", null)).toBeNull();
+    expect(details.name("78", null)).toHaveLength(255);
+  });
+
   it("includes a timer still running from yesterday without adding it to the completed total", () => {
     const projection = yesterdayProjection(window, source([entry({ id: "40" })]), {
       id: "41",

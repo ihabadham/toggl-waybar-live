@@ -23,6 +23,11 @@ export interface ProjectDetails {
   name(projectId: string | null, known: string | null): string | null;
 }
 
+// A borrowed name is copied into the drawer snapshot and Waybar's runtime
+// file, so an implausibly long one is not borrowed and cannot crowd out
+// either output's size limit.
+export const maximumBorrowedProjectNameLength = 255;
+
 // A project's name and color are the same on every entry, so an entry missing
 // them can borrow them from another entry of the same project. Task names
 // cannot be borrowed because a project has many tasks.
@@ -36,7 +41,11 @@ export function projectDetailsFrom(
       if (entry.projectId === null) continue;
       const color = projectColor(entry.projectColor);
       if (color !== null && !colors.has(entry.projectId)) colors.set(entry.projectId, color);
-      if (entry.projectName !== null && !names.has(entry.projectId)) {
+      if (
+        entry.projectName !== null &&
+        entry.projectName.length <= maximumBorrowedProjectNameLength &&
+        !names.has(entry.projectId)
+      ) {
         names.set(entry.projectId, entry.projectName);
       }
     }
