@@ -188,6 +188,35 @@ describe("yesterday projection", () => {
     });
   });
 
+  it("counts a running timer once when the cache also holds a completed copy", () => {
+    const projection = yesterdayProjection(
+      window,
+      source([
+        entry({
+          id: "60",
+          start: "2026-08-26T20:00:00Z",
+          stop: "2026-08-26T20:30:00Z",
+          durationSeconds: 1_800,
+        }),
+      ]),
+      {
+        id: "60",
+        description: "Late work",
+        projectId: "4",
+        projectName: "Internal",
+        projectColor: null,
+        taskName: null,
+        start: "2026-08-26T20:00:00Z",
+      },
+    );
+    expect(projection).toMatchObject({
+      completedSeconds: 0,
+      currentContributes: true,
+      entryCount: 1,
+    });
+    expect(projection.entries[0]).toMatchObject({ id: "60", stop: null });
+  });
+
   it("ignores a timer that started today", () => {
     const projection = yesterdayProjection(window, source([]), {
       id: "42",

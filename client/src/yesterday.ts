@@ -70,8 +70,11 @@ export function yesterdayProjection(
     };
   }
 
+  // The running timer is authoritative: a completed copy of it can reach the
+  // cache when a refresh races an external stop, and must not count twice.
   const days = source.entries.filter(
-    (entry) => entry.stop !== null && instantBelongsToDay(entry.start, window),
+    (entry) =>
+      entry.stop !== null && entry.id !== current?.id && instantBelongsToDay(entry.start, window),
   );
 
   let completedSeconds = 0;
