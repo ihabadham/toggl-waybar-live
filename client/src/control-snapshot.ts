@@ -57,8 +57,9 @@ export function chronologicalTodayEntries(state: ClientState): ControlTodayEntry
   });
 }
 
-// Today's rows are packed first and Yesterday's rows fill the remaining budget,
-// so neither timeline can push a frame past the wire limit.
+// Yesterday's running row is reserved first, then Today's rows are packed, and
+// Yesterday's completed rows fill the remaining budget, so neither timeline
+// can push a frame past the wire limit.
 export function boundedControlSnapshot(
   base: ControlSnapshotBase,
   entries: readonly ControlTodayEntry[],
