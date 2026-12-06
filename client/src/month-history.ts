@@ -125,6 +125,14 @@ export class MonthHistory {
     return this.refreshing;
   }
 
+  // A failed read keeps a month that was waiting for sync waiting, so a capped
+  // month's invalidated bound does not come back as stale.
+  private failedAvailability(month: CachedMonth): ControlMonthProjection["availability"] {
+    return month.synchronizedAt === null || month.availability === "unavailable"
+      ? "unavailable"
+      : "stale";
+  }
+
   private readsInLastHour(): number {
     const now = this.options.now().getTime();
     this.readStarts = this.readStarts.filter((start) => now - start < refreshIntervalMilliseconds);
@@ -154,7 +162,7 @@ export class MonthHistory {
         const result = scheduled.value;
         this.options.recordQuota(result);
         if (!result.ok) {
-          month.availability = month.synchronizedAt === null ? "unavailable" : "stale";
+          month.availability = this.failedAvailability(month);
         } else {
           month.entries = new Map(
             result.data
@@ -180,7 +188,7 @@ export class MonthHistory {
           month.synchronizedAt = this.options.now().toISOString();
         }
       } catch {
-        month.availability = month.synchronizedAt === null ? "unavailable" : "stale";
+        month.availability = this.failedAvailability(month);
       } finally {
         month.pendingChanges = null;
       }
