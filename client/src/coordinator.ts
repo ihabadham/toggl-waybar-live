@@ -228,6 +228,8 @@ export class ClientCoordinator {
   // Timers that ended without a confirmed stop entry, so Yesterday does not
   // claim a complete day before a read returns their final rows.
   private endedWithoutStop: EndedWithoutStop[] = [];
+  // Recently deleted entries leave no final row to wait for.
+  private deletedEntryIds = new Set<string>();
   private monthRevision = 0;
   private monthState: MonthState;
   private readonly history: MonthHistory;
@@ -507,6 +509,8 @@ export class ClientCoordinator {
     if (message.type === "entry.changed" && message.change.action === "deleted") {
       const deletedId = message.change.entry.id;
       this.endedWithoutStop = this.endedWithoutStop.filter((timer) => timer.id !== deletedId);
+      if (this.deletedEntryIds.size >= 100) this.deletedEntryIds.clear();
+      this.deletedEntryIds.add(deletedId);
     }
     const window = this.window(this.now());
     if (message.type === "snapshot") {
@@ -1089,7 +1093,7 @@ export class ClientCoordinator {
       if (this.confirmedStopId !== endedId) {
         this.history.markEntryChanged(endedId);
         const ended = this.state.current;
-        if (ended !== null) {
+        if (ended !== null && !this.deletedEntryIds.has(ended.id)) {
           // Only timers that started yesterday or later can still matter.
           const since = Date.parse(
             yesterdayWindowAt(this.timestamp(), this.options.timezone).start,
