@@ -91,9 +91,28 @@ export function advanceDay(state: ClientState, window: DayWindow): ClientState {
   return rotateDay(state, window);
 }
 
+interface KnownDetails {
+  projectId: string | null;
+  projectColor: ProjectColor | null;
+  projectName: string | null;
+  taskName: string | null;
+}
+
+// Relay updates carry only the project ID. Details read earlier stay valid only
+// while the entry keeps its project; after a move they belong to the old one.
+function sameProject<T extends KnownDetails>(
+  known: T | null | undefined,
+  projectId: string | null,
+): T | null {
+  return known != null && known.projectId === projectId ? known : null;
+}
+
 function currentFromSnapshot(snapshot: RunningSnapshot, state: ClientState): CurrentEntry {
-  const known = state.entries.get(snapshot.entryId);
-  const previous = state.current?.id === snapshot.entryId ? state.current : null;
+  const known = sameProject(state.entries.get(snapshot.entryId), snapshot.projectId);
+  const previous = sameProject(
+    state.current?.id === snapshot.entryId ? state.current : null,
+    snapshot.projectId,
+  );
   return {
     id: snapshot.entryId,
     workspaceId: snapshot.workspaceId,
@@ -144,12 +163,13 @@ export function applyRelayMessage(
 
   const entry = message.change.entry;
   const known = state.entries.get(entry.id);
+  const knownDetails = sameProject(known, entry.projectId);
   const mergedEntry: ClientEntry = {
     ...known,
     ...entry,
-    projectColor: known?.projectColor ?? null,
-    projectName: entry.projectName ?? known?.projectName ?? null,
-    taskName: known?.taskName ?? null,
+    projectColor: knownDetails?.projectColor ?? null,
+    projectName: entry.projectName ?? knownDetails?.projectName ?? null,
+    taskName: knownDetails?.taskName ?? null,
   };
   if (instantBelongsToDay(entry.start, window)) {
     entries.set(entry.id, mergedEntry);
@@ -158,6 +178,7 @@ export function applyRelayMessage(
   }
 
   const entryStopped = entry.stop !== null;
+  const currentDetails = sameProject(state.current, entry.projectId);
   const current =
     state.current?.id === entry.id && entryStopped
       ? null
@@ -166,11 +187,11 @@ export function applyRelayMessage(
             id: entry.id,
             workspaceId: entry.workspaceId,
             projectId: entry.projectId,
-            projectColor: state.current.projectColor,
-            projectName: entry.projectName ?? state.current.projectName,
+            projectColor: currentDetails?.projectColor ?? null,
+            projectName: entry.projectName ?? currentDetails?.projectName ?? null,
             description: entry.description,
             start: entry.start,
-            taskName: state.current.taskName,
+            taskName: currentDetails?.taskName ?? null,
           }
         : state.current;
   return {

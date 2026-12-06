@@ -132,6 +132,40 @@ describe("client state", () => {
     });
   });
 
+  it("drops the old project's details when a relay update moves the entry to another project", () => {
+    let state = applyRichCreateResult(createState(window.dayKey), richEntry(), window);
+    state = applyRelayMessage(
+      state,
+      changed(entry({ projectId: "999", projectName: null }), "updated"),
+      window,
+    );
+
+    expect(state.current).toMatchObject({
+      projectId: "999",
+      projectName: null,
+      projectColor: null,
+      taskName: null,
+    });
+    expect(state.entries.get("101")).toMatchObject({
+      projectId: "999",
+      projectName: null,
+      projectColor: null,
+      taskName: null,
+    });
+  });
+
+  it("drops the old project's details when a running snapshot names another project", () => {
+    let state = applyRichCreateResult(createState(window.dayKey), richEntry(), window);
+    state = applyRelayMessage(state, runningSnapshot(entry({ projectId: "999" })), window);
+
+    expect(state.current).toMatchObject({
+      projectId: "999",
+      projectName: null,
+      projectColor: null,
+      taskName: null,
+    });
+  });
+
   it("uses null presentation metadata for an unseen narrow relay entry", () => {
     const state = applyRelayMessage(createState(window.dayKey), changed(entry()), window);
 
