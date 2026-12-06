@@ -47,6 +47,8 @@ export interface DrawerHistoryMonth extends DrawerPeriod {
 }
 
 export interface DrawerYesterday extends DrawerPeriod {
+  // True only for a complete, synchronized day with no entries.
+  confirmedEmpty: boolean;
   entryCountLabel: string;
   entries: DrawerTodayRow[];
   entriesOmittedLabel: string;
@@ -233,6 +235,7 @@ function yesterdayView(
   if (yesterday === undefined || yesterday.availability === "unavailable") {
     return {
       ...periodView(undefined, 0),
+      confirmedEmpty: false,
       entryCountLabel: "Waiting for sync",
       entries: [],
       entriesOmittedLabel: "",
@@ -240,6 +243,7 @@ function yesterdayView(
   }
   return {
     ...periodView(yesterday, currentElapsed),
+    confirmedEmpty: yesterday.entryCount === 0 && !yesterday.partial,
     entryCountLabel: entryCountLabel(yesterday.entryCount),
     entries: yesterday.entries.map((entry) => timelineRow(entry, currentElapsed, timeFormatter)),
     entriesOmittedLabel: omittedEntriesLabel(yesterday.entriesOmitted),

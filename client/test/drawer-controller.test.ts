@@ -678,6 +678,7 @@ describe("Eww source assets", () => {
         availability: "unavailable",
         value: "—",
         cue: "",
+        confirmedEmpty: false,
         entryCountLabel: "Waiting for sync",
         entries: [],
         entriesOmittedLabel: "",

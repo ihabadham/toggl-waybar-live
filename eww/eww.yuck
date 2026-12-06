@@ -7,7 +7,7 @@
 (defvar month_history_expanded false)
 
 (deflisten toggl_view
-  :initial "{\"version\":1,\"status\":\"offline\",\"connection\":\"offline\",\"confidence\":\"uncertain\",\"current\":null,\"today\":\"00:00:00\",\"todayEntryCount\":0,\"todayEntryCountLabel\":\"0 entries\",\"todayEntries\":[],\"todayEntriesOmitted\":0,\"todayEntriesOmittedLabel\":\"\",\"week\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"month\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"pending\":null,\"error\":\"Toggl daemon unavailable\",\"presets\":[],\"monthAverage\":\"— / day\",\"weekAverage\":\"— / day\",\"yesterday\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\",\"entryCountLabel\":\"Waiting for sync\",\"entries\":[],\"entriesOmittedLabel\":\"\"},\"history\":[]}"
+  :initial "{\"version\":1,\"status\":\"offline\",\"connection\":\"offline\",\"confidence\":\"uncertain\",\"current\":null,\"today\":\"00:00:00\",\"todayEntryCount\":0,\"todayEntryCountLabel\":\"0 entries\",\"todayEntries\":[],\"todayEntriesOmitted\":0,\"todayEntriesOmittedLabel\":\"\",\"week\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"month\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"pending\":null,\"error\":\"Toggl daemon unavailable\",\"presets\":[],\"monthAverage\":\"— / day\",\"weekAverage\":\"— / day\",\"yesterday\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\",\"confirmedEmpty\":false,\"entryCountLabel\":\"Waiting for sync\",\"entries\":[],\"entriesOmittedLabel\":\"\"},\"history\":[]}"
   `"__TOGGL_WAYBAR_EXECUTABLE__" watch`)
 
 ; Eww #1451 can lose :visible updates while the drawer is closed. Non-animated
@@ -439,7 +439,7 @@
             :show-truncated false
             :text "Yesterday's entries appear after Toggl synchronizes."))
         (revealer
-          :reveal {toggl_view.yesterday.availability != "unavailable" && arraylength(toggl_view.yesterday.entries) == 0}
+          :reveal {toggl_view.yesterday.confirmedEmpty}
           :transition "none"
           (label
             :class "empty-today"

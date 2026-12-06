@@ -483,6 +483,7 @@ describe("yesterday view", () => {
       availability: "ready",
       value: "2h 30m",
       cue: "",
+      confirmedEmpty: false,
       entryCountLabel: "32 entries",
       entriesOmittedLabel: "31 earlier entries not shown",
       entries: [
@@ -545,11 +546,34 @@ describe("yesterday view", () => {
     });
   });
 
+  it("claims an empty day only when the day is complete", () => {
+    const empty = {
+      availability: "ready" as const,
+      partial: false,
+      key: "2026-08-26",
+      completedSeconds: 0,
+      currentContributes: false,
+      entryCount: 0,
+      entries: [],
+      entriesOmitted: 0,
+      synchronizedAt: "2026-08-27T09:00:00Z",
+    };
+    expect(drawerView(snapshot({ yesterday: empty })).yesterday.confirmedEmpty).toBe(true);
+    expect(
+      drawerView(snapshot({ yesterday: { ...empty, partial: true } })).yesterday.confirmedEmpty,
+    ).toBe(false);
+    expect(
+      drawerView(snapshot({ yesterday: { ...empty, entryCount: 3, entriesOmitted: 3 } })).yesterday
+        .confirmedEmpty,
+    ).toBe(false);
+  });
+
   it("waits for data from older daemons and before the first sync", () => {
     const pending = {
       availability: "unavailable",
       value: "—",
       cue: "",
+      confirmedEmpty: false,
       entryCountLabel: "Waiting for sync",
       entries: [],
       entriesOmittedLabel: "",
