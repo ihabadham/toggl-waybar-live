@@ -1792,6 +1792,47 @@ describe("client coordinator", () => {
     expect(instance.rendererState().projectName).toBe("New name");
   });
 
+  it("keeps Yesterday's total in Waybar's file when only a cached project name does not fit", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      projectName: "P".repeat(250),
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    // Runtime file size with Yesterday's fields but without the cached name.
+    const withoutName = async (length: number) =>
+      Buffer.byteLength(
+        JSON.stringify({ ...(await build("y".repeat(length))).rendererState(), projectName: null }),
+        "utf8",
+      );
+    const base = await withoutName(1);
+    const perCharacter = ((await withoutName(1_001)) - base) / 1_000;
+    // Leave room for Yesterday's fields but not for the cached name.
+    const padding = Math.floor((64 * 1_024 - base - 100) / perCharacter);
+    const renderer = (await build("y".repeat(1 + padding))).rendererState();
+
+    expect(renderer).toMatchObject({ projectName: null, runningContributesToYesterday: true });
+    expect(fitsRuntimeState(renderer)).toBe(true);
+  });
+
   it("updates last month's history when a timer that started then is stopped", async () => {
     const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
     const stopped = entry({
