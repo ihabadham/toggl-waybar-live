@@ -1436,7 +1436,7 @@ describe("client coordinator", () => {
     });
   });
 
-  it("projects yesterday from the current period's entries with their colors", async () => {
+  it("projects yesterday from the current period's entries with their own colors", async () => {
     const earlyYesterday = entry({
       id: "y-1",
       start: "2026-08-25T21:30:00Z",
@@ -1472,7 +1472,7 @@ describe("client coordinator", () => {
       completedSeconds: 5_400,
       entryCount: 2,
       entries: [
-        { id: "y-2", projectColor: "#c9806b", taskName: null },
+        { id: "y-2", projectColor: null, taskName: null },
         { id: "y-1", projectColor: "#c9806b", taskName: "Controls" },
       ],
     });

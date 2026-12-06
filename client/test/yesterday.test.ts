@@ -141,7 +141,7 @@ describe("yesterday projection", () => {
     expect(projection.entries.map((row) => row.id)).toEqual(["11", "10"]);
   });
 
-  it("keeps fetched colors and task names and borrows a project's color for relay updates", () => {
+  it("keeps each completed row's own colors and task names without borrowing", () => {
     const entries = [
       entry({ id: "20", projectColor: "#c9806b", taskName: "Controls" }),
       entry({
@@ -150,38 +150,18 @@ describe("yesterday projection", () => {
         stop: "2026-08-26T10:30:00Z",
         durationSeconds: 1_800,
       }),
-      entry({
-        id: "22",
-        projectId: "99",
-        start: "2026-08-26T11:00:00Z",
-        stop: "2026-08-26T11:30:00Z",
-        durationSeconds: 1_800,
-      }),
-    ];
-    const today = [
-      entry({ id: "30", projectId: "99", projectColor: "#4dc3ff", start: "2026-08-27T08:00:00Z" }),
     ];
     const projection = yesterdayProjection(
       window,
       source(entries),
       null,
-      projectDetailsFrom([entries, today]),
+      projectDetailsFrom([entries]),
     );
 
     expect(projection.entries).toEqual([
-      expect.objectContaining({ id: "22", projectColor: "#4dc3ff", taskName: null }),
-      expect.objectContaining({ id: "21", projectColor: "#c9806b", taskName: null }),
+      expect.objectContaining({ id: "21", projectColor: null, taskName: null }),
       expect.objectContaining({ id: "20", projectColor: "#c9806b", taskName: "Controls" }),
     ]);
-  });
-
-  it("does not borrow an implausibly long project name", () => {
-    const details = projectDetailsFrom([
-      [entry({ id: "90", projectId: "77", projectName: "P".repeat(256) })],
-      [entry({ id: "91", projectId: "78", projectName: "P".repeat(255) })],
-    ]);
-    expect(details.name("77", null)).toBeNull();
-    expect(details.name("78", null)).toHaveLength(255);
   });
 
   it("includes a timer still running from yesterday without adding it to the completed total", () => {

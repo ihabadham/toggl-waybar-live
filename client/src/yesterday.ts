@@ -114,13 +114,15 @@ export function yesterdayProjection(
   const rows = new Map<string, ControlTodayEntry>();
   for (const entry of days) {
     completedSeconds += completedDuration(entry);
+    // Completed rows show only the details they carry, as Today's rows do;
+    // only the running timer borrows from other entries of its project.
     const details = fetchedDetails(entry);
     rows.set(entry.id, {
       id: entry.id,
       description: entry.description,
       projectId: entry.projectId,
-      projectName: projects.name(entry.projectId, entry.projectName),
-      projectColor: projects.color(entry.projectId, details.projectColor),
+      projectName: entry.projectName,
+      projectColor: details.projectColor,
       taskName: details.taskName,
       start: entry.start,
       stop: entry.stop,
