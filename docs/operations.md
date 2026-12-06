@@ -99,8 +99,14 @@ npm install
 ./scripts/configure-drawer  # optional; requires Eww
 systemctl --user daemon-reload
 systemctl --user restart toggl-waybar-live.service
+pkill -f "${XDG_DATA_HOME:-$HOME/.local/share}/toggl-waybar-live/client/renderer.mjs"
 systemctl --user restart toggl-waybar-drawer.service  # if installed
 ```
+
+Waybar keeps each renderer process running, so stop them after the daemon
+restart; with the example module's `restart-interval`, Waybar starts each one
+again within five seconds from the refreshed bundle. An older renderer cannot
+read a newer daemon's runtime fields and would show the bar as offline.
 
 Neither installer enables, starts, or restarts a service. The installed
 launchers refer to stable XDG copies and pin Node's executable path; the drawer
