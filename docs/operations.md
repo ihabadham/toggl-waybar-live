@@ -107,6 +107,9 @@ Waybar keeps each renderer process running, so stop them after the daemon
 restart; with the example module's `restart-interval`, Waybar starts each one
 again within five seconds from the refreshed bundle. An older renderer cannot
 read a newer daemon's runtime fields and would show the bar as offline.
+The drawer service restart does the same for the drawer's watch process.
+Restart any other `toggl-waybar watch` you run yourself too: an older watch
+rejects a newer daemon's snapshot fields and keeps reconnecting without data.
 
 Neither installer enables, starts, or restarts a service. The installed
 launchers refer to stable XDG copies and pin Node's executable path; the drawer
