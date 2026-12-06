@@ -184,6 +184,17 @@ function changeEndsEntry(message: RelayChangeMessage, entryId: string): boolean 
   );
 }
 
+// How much a packed frame lists: Yesterday's summary first, then its rows and
+// Today's rows.
+function listedContent(snapshot: ControlSnapshot): number {
+  const yesterday = snapshot.yesterday;
+  return (
+    (yesterday === undefined ? 0 : 1_000) +
+    (yesterday?.entries.length ?? 0) +
+    snapshot.todayEntries.length
+  );
+}
+
 interface CurrentDetails {
   projectColor: ProjectColor | null;
   projectName: string | null;
@@ -322,15 +333,16 @@ export class ClientCoordinator {
     };
     const todayEntries = chronologicalTodayEntries(state);
     let snapshot = boundedControlSnapshot(base, todayEntries);
-    // Details added from caches must never make a snapshot undeliverable; when
-    // they would, the running timer keeps only the details stored with it.
+    // Details added from caches are optional: they are kept only when the
+    // frame still fits and lists everything it lists with the stored details.
     const stored = state.current;
     if (
       stored !== null &&
       base.current !== null &&
-      controlFrameBytes(snapshot) > maximumProjectedControlSnapshotBytes
+      (stored.projectColor !== base.current.projectColor ||
+        stored.projectName !== base.current.projectName)
     ) {
-      snapshot = boundedControlSnapshot(
+      const plain = boundedControlSnapshot(
         {
           ...base,
           current: {
@@ -341,6 +353,12 @@ export class ClientCoordinator {
         },
         todayEntries,
       );
+      if (
+        controlFrameBytes(snapshot) > maximumProjectedControlSnapshotBytes ||
+        listedContent(snapshot) < listedContent(plain)
+      ) {
+        snapshot = plain;
+      }
     }
     return { snapshot, yesterday, details };
   }

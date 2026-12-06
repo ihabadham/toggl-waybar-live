@@ -1833,6 +1833,58 @@ describe("client coordinator", () => {
     expect(fitsRuntimeState(renderer)).toBe(true);
   });
 
+  it("keeps Yesterday in the drawer frame ahead of a cached project name", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      projectName: "P".repeat(250),
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    // Frame size with Yesterday's summary (no rows) and the stored details.
+    const plainFrame = async (length: number) => {
+      const snapshot = (await build("y".repeat(length))).snapshot();
+      return controlFrameBytes({
+        ...snapshot,
+        current: snapshot.current === null ? null : { ...snapshot.current, projectName: null },
+        yesterday:
+          snapshot.yesterday === undefined
+            ? undefined
+            : {
+                ...snapshot.yesterday,
+                entries: [],
+                entriesOmitted: snapshot.yesterday.entryCount,
+              },
+      });
+    };
+    const base = await plainFrame(1);
+    const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
+    // Room for Yesterday's summary with the stored details, not with the name.
+    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 100) / perCharacter);
+    const snapshot = (await build("y".repeat(1 + padding))).snapshot();
+
+    expect(snapshot.yesterday).toMatchObject({ key: "2026-08-26", completedSeconds: 7_200 });
+    expect(snapshot.current?.projectName).toBeNull();
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+  });
+
   it("updates last month's history when a timer that started then is stopped", async () => {
     const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
     const stopped = entry({
