@@ -1885,6 +1885,60 @@ describe("client coordinator", () => {
     expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
   });
 
+  it("keeps Yesterday's running row ahead of cached project details in the drawer frame", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      projectName: "P".repeat(250),
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    // Frame size with every row listed and only the details entries carry.
+    const plainFrame = async (length: number) => {
+      const snapshot = (await build("y".repeat(length))).snapshot();
+      return controlFrameBytes({
+        ...snapshot,
+        current: snapshot.current === null ? null : { ...snapshot.current, projectName: null },
+        yesterday:
+          snapshot.yesterday === undefined
+            ? undefined
+            : {
+                ...snapshot.yesterday,
+                entries: snapshot.yesterday.entries.map((row) =>
+                  row.stop === null ? { ...row, projectName: null } : row,
+                ),
+              },
+      });
+    };
+    const base = await plainFrame(1);
+    const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
+    // Room for the running row with stored details, not with the cached name.
+    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 300) / perCharacter);
+    const snapshot = (await build("y".repeat(1 + padding))).snapshot();
+
+    expect(snapshot.yesterday?.entries).toContainEqual(
+      expect.objectContaining({ id: "y-running", stop: null, projectName: null }),
+    );
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+  });
+
   it("updates last month's history when a timer that started then is stopped", async () => {
     const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
     const stopped = entry({

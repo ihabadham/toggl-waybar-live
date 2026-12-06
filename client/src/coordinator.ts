@@ -184,16 +184,24 @@ function changeEndsEntry(message: RelayChangeMessage, entryId: string): boolean 
   );
 }
 
-// How much a packed frame lists: Yesterday's summary first, then its rows and
-// Today's rows.
+// How much a packed frame lists: Yesterday's summary first, then its running
+// row, then the remaining Yesterday and Today rows.
 function listedContent(snapshot: ControlSnapshot): number {
   const yesterday = snapshot.yesterday;
+  const running = yesterday?.entries.some((row) => row.stop === null) ?? false;
   return (
-    (yesterday === undefined ? 0 : 1_000) +
+    (yesterday === undefined ? 0 : 10_000) +
+    (running ? 1_000 : 0) +
     (yesterday?.entries.length ?? 0) +
     snapshot.todayEntries.length
   );
 }
+
+// Leaves every entry with only the project details it carries itself.
+const ownDetailsOnly: ProjectDetails = {
+  color: (_projectId, known) => known,
+  name: (_projectId, known) => known,
+};
 
 interface CurrentDetails {
   projectColor: ProjectColor | null;
@@ -269,7 +277,7 @@ export class ClientCoordinator {
     const state = this.stateAt(generatedAt);
     const current = this.withOwnCachedDetails(state.current);
     const monthWindow = this.periodWindow(generatedAt);
-    const yesterday = this.yesterdayAt(generatedAt, monthWindow);
+    const yesterday = this.yesterdayAt(generatedAt, monthWindow, true);
     const projects = this.projectDetails();
     // Each output applies its own size limit to these details, so Waybar is
     // not limited by what the drawer frame had room for.
@@ -333,24 +341,25 @@ export class ClientCoordinator {
     };
     const todayEntries = chronologicalTodayEntries(state);
     let snapshot = boundedControlSnapshot(base, todayEntries);
-    // Details added from caches are optional: they are kept only when the
-    // frame still fits and lists everything it lists with the stored details.
+    // Details filled in from caches are optional. The frame is also packed
+    // with only the details entries carry themselves, and the enriched frame
+    // is kept only when it fits and lists everything the plain one lists.
     const stored = state.current;
-    if (
-      stored !== null &&
-      base.current !== null &&
-      (stored.projectColor !== base.current.projectColor ||
-        stored.projectName !== base.current.projectName)
-    ) {
-      const plain = boundedControlSnapshot(
-        {
-          ...base,
-          current: {
+    const plainCurrent =
+      base.current === null || stored === null
+        ? base.current
+        : {
             ...base.current,
             projectColor: stored.projectColor,
             projectName: stored.projectName,
-          },
-        },
+          };
+    const plainYesterday = this.yesterdayAt(generatedAt, monthWindow, false);
+    if (
+      JSON.stringify(plainCurrent) !== JSON.stringify(base.current) ||
+      JSON.stringify(plainYesterday.entries) !== JSON.stringify(yesterday.entries)
+    ) {
+      const plain = boundedControlSnapshot(
+        { ...base, current: plainCurrent, yesterday: plainYesterday },
         todayEntries,
       );
       if (
@@ -706,7 +715,7 @@ export class ClientCoordinator {
     return this.history.refresh();
   }
 
-  private yesterdayAt(generatedAt: string, periodWindow: PeriodWindow) {
+  private yesterdayAt(generatedAt: string, periodWindow: PeriodWindow, enrich: boolean) {
     const window = yesterdayWindowAt(generatedAt, this.options.timezone);
     // On a month's first day yesterday can sit in both caches when the week
     // started last month; use whichever has synchronized.
@@ -742,8 +751,8 @@ export class ClientCoordinator {
     return yesterdayProjection(
       window,
       source,
-      this.withOwnCachedDetails(this.state.current),
-      this.projectDetails(source.entries),
+      enrich ? this.withOwnCachedDetails(this.state.current) : this.state.current,
+      enrich ? this.projectDetails(source.entries) : ownDetailsOnly,
     );
   }
 
