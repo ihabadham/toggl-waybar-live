@@ -119,6 +119,39 @@ describe("historical months", () => {
     expect(h.history.snapshot()[0]).toMatchObject({ availability: "unavailable" });
   });
 
+  it("keeps a month stale when its running timer ends during a read", async () => {
+    let resolve!: (value: ApiResult<RichTogglEntry[]>) => void;
+    let started!: () => void;
+    const start = new Promise<void>((r) => {
+      started = r;
+    });
+    const result = new Promise<ApiResult<RichTogglEntry[]>>((r) => {
+      resolve = r;
+    });
+    const history = new MonthHistory({
+      timezone: "Africa/Cairo",
+      now: () => new Date("2026-12-01T00:00:00Z"),
+      scheduler: new TogglRequestScheduler({ minimumStartIntervalMilliseconds: 0 }),
+      allowsRequest: () => true,
+      recordQuota: () => {},
+      publish: () => {},
+      fetchMonth: async () => {
+        started();
+        return result;
+      },
+    });
+    const pending = history.refresh();
+    await start;
+    history.markEntryChanged("7");
+    resolve({
+      ok: true,
+      data: [{ ...entry("7", "2026-11-30T20:00:00Z"), stop: null, durationSeconds: null }],
+      quota: { remaining: 50, resetsInSeconds: 600 },
+    });
+    await pending;
+    expect(history.snapshot()[0]?.availability).toBe("stale");
+  });
+
   it("keeps history to two reads an hour across a month rollover", async () => {
     const h = harness();
     h.setNow("2026-11-30T21:30:00Z");

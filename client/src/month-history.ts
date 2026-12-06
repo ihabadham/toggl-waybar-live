@@ -45,6 +45,8 @@ interface CachedMonth {
   synchronizedAt: string | null;
   attemptedAt: number | null;
   pendingChanges: Extract<RelayMessage, { type: "entry.changed" }>["change"][] | null;
+  // Timers that ended without a known duration while a read was in flight.
+  pendingEnded: string[] | null;
 }
 
 interface MonthHistoryOptions {
@@ -82,6 +84,7 @@ export class MonthHistory {
           synchronizedAt: null,
           attemptedAt: null,
           pendingChanges: null,
+          pendingEnded: null,
         };
         this.months.set(window.monthKey, month);
       }
@@ -156,6 +159,7 @@ export class MonthHistory {
           month.attemptedAt = this.options.now().getTime();
           this.readStarts.push(month.attemptedAt);
           month.pendingChanges = [];
+          month.pendingEnded = [];
           return this.options.fetchMonth(month.window);
         }, due);
         if (scheduled.status === "skipped") continue;
@@ -182,6 +186,7 @@ export class MonthHistory {
                 instantBelongsToMonth(change.entry.start, month.window));
             if (!month.partial) this.applyChange(month, change);
           }
+          replayed ||= (month.pendingEnded ?? []).some((id) => month.entries.has(id));
           // A capped list cannot take the edit, so its lower bound may no longer
           // hold; it shows as unsynchronized until the next read.
           month.availability = !replayed ? "ready" : month.partial ? "unavailable" : "stale";
@@ -191,6 +196,7 @@ export class MonthHistory {
         month.availability = this.failedAvailability(month);
       } finally {
         month.pendingChanges = null;
+        month.pendingEnded = null;
       }
       this.options.publish();
     }
@@ -214,6 +220,9 @@ export class MonthHistory {
   // already in flight.
   markEntryChanged(id: string): void {
     for (const month of this.currentMonths()) {
+      // A read in flight may return the entry still running; its result is
+      // checked against this list before it is marked ready.
+      month.pendingEnded?.push(id);
       if (!month.entries.has(id) || month.synchronizedAt === null) continue;
       month.availability = month.partial ? "unavailable" : "stale";
     }
