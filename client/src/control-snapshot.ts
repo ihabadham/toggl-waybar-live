@@ -64,6 +64,22 @@ export function boundedControlSnapshot(
   entries: readonly ControlTodayEntry[],
   maximumBytes = maximumProjectedControlSnapshotBytes,
 ): ControlSnapshot {
+  const snapshot = packedControlSnapshot(base, entries, maximumBytes);
+  // Yesterday must never make a snapshot undeliverable. When the rest of the
+  // snapshot leaves no room even for Yesterday's empty summary, it is left out
+  // and the drawer shows Yesterday as unavailable.
+  if (snapshot.yesterday === undefined || controlFrameBytes(snapshot) <= maximumBytes) {
+    return snapshot;
+  }
+  const { yesterday: _omitted, ...withoutYesterday } = base;
+  return packedControlSnapshot(withoutYesterday, entries, maximumBytes);
+}
+
+function packedControlSnapshot(
+  base: ControlSnapshotBase,
+  entries: readonly ControlTodayEntry[],
+  maximumBytes: number,
+): ControlSnapshot {
   const yesterday = base.yesterday;
   // A timer still running from yesterday is live state, so its row is kept
   // ahead of Today's rows; completed Yesterday rows fill what remains.

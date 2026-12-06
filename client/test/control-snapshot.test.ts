@@ -227,4 +227,29 @@ describe("bounded control snapshots", () => {
     expect(snapshot.yesterday).toMatchObject({ entries: [], entryCount: 1, entriesOmitted: 1 });
     expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(48 * 1_024);
   });
+  it("leaves Yesterday out when the rest of the snapshot leaves no room for it", () => {
+    const {
+      workspaceId: _workspace,
+      userId: _user,
+      ...row
+    } = entry("7000", "2026-08-26T10:00:00Z");
+    const yesterday = {
+      availability: "ready" as const,
+      partial: false,
+      key: "2026-08-26",
+      completedSeconds: 3_600,
+      currentContributes: false,
+      entryCount: 1,
+      entries: [row],
+      entriesOmitted: 0,
+      synchronizedAt: "2026-08-27T09:00:00Z",
+      daySynchronized: true,
+    };
+    const withoutYesterday = boundedControlSnapshot(base(), []);
+    const budget = controlFrameBytes(withoutYesterday) + 8;
+    const snapshot = boundedControlSnapshot(base({ yesterday }), [], budget);
+
+    expect(snapshot.yesterday).toBeUndefined();
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(budget);
+  });
 });
