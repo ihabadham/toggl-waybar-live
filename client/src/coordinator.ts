@@ -181,6 +181,7 @@ export class ClientCoordinator {
   private lastMonthAttemptAt: number | null = null;
   private lastToggleArrival: number | null = null;
   private monthRefreshRequested = true;
+  private confirmedStopId: string | null = null;
   private monthRevision = 0;
   private monthState: MonthState;
   private readonly history: MonthHistory;
@@ -854,6 +855,14 @@ export class ClientCoordinator {
     if (timerStateValue(this.state) !== timerStateValue(nextState)) {
       this.timerRevision += 1;
     }
+    // A timer that ends without a confirmed stop entry here (stopped elsewhere,
+    // found gone by a read) leaves its final duration unknown, so a previous
+    // month that cached it running needs its next read.
+    const endedId = this.state.current?.id;
+    if (endedId !== undefined && nextState.current?.id !== endedId) {
+      if (this.confirmedStopId !== endedId) this.history.markEntryChanged(endedId);
+      this.confirmedStopId = null;
+    }
     this.state = nextState;
     if (updates.confidence !== undefined) {
       this.confidence = updates.confidence;
@@ -979,6 +988,7 @@ export class ClientCoordinator {
         applyMonthEntry(this.monthState, stopped.data, this.periodWindow(this.now())),
       );
       this.history.applyConfirmedEntry(stopped.data);
+      this.confirmedStopId = stopped.data.id;
       const next = setPending(applyRichStopResult(this.state, stopped.data, window), null);
       this.confirmStoppedEntry(target.id, next);
       this.commit(next, {
@@ -990,9 +1000,6 @@ export class ClientCoordinator {
     }
 
     if (stopped.status === 409) {
-      // Stopped elsewhere: its final duration is unknown here, so a month that
-      // cached it running needs its next read.
-      this.history.markEntryChanged(target.id);
       const next = setPending(applyConfirmedStoppedId(this.state, target.id), null);
       this.confirmStoppedEntry(target.id, next);
       this.commit(next, {
