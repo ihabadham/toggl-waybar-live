@@ -244,6 +244,29 @@ describe("yesterday projection", () => {
     });
   });
 
+  it("keeps the running row when later completed entries fill the 30 slots", () => {
+    const later = Array.from({ length: 31 }, (_, index) =>
+      entry({
+        id: String(300 + index),
+        start: new Date(Date.parse("2026-08-26T20:10:00Z") + index * 60_000).toISOString(),
+        stop: new Date(Date.parse("2026-08-26T20:10:30Z") + index * 60_000).toISOString(),
+        durationSeconds: 30,
+      }),
+    );
+    const projection = yesterdayProjection(window, source(later), {
+      id: "running",
+      description: "Late work",
+      projectId: null,
+      projectName: null,
+      projectColor: null,
+      taskName: null,
+      start: "2026-08-26T20:00:00Z",
+    });
+    expect(projection.entries).toHaveLength(30);
+    expect(projection.entries.some((row) => row.id === "running")).toBe(true);
+    expect(projection).toMatchObject({ entryCount: 32, entriesOmitted: 2 });
+  });
+
   it("ignores a timer that started today", () => {
     const projection = yesterdayProjection(window, source([]), {
       id: "42",

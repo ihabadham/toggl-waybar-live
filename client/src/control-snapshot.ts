@@ -67,7 +67,23 @@ export function boundedControlSnapshot(
   const yesterday = base.yesterday;
   // A timer still running from yesterday is live state, so its row is kept
   // ahead of Today's rows; completed Yesterday rows fill what remains.
-  const yesterdayRunning = yesterday?.entries.filter((row) => row.stop === null) ?? [];
+  const runningRows = yesterday?.entries.filter((row) => row.stop === null) ?? [];
+  // A running row is dropped only if it alone would exceed the frame budget.
+  const yesterdayRunning =
+    yesterday !== undefined &&
+    controlFrameBytes({
+      ...base,
+      yesterday: {
+        ...yesterday,
+        entries: runningRows,
+        entriesOmitted: yesterday.entryCount - runningRows.length,
+      },
+      todayEntries: [],
+      todayEntryCount: entries.length,
+      todayEntriesOmitted: entries.length,
+    }) <= maximumBytes
+      ? runningRows
+      : [];
   const todayBase: ControlSnapshotBase =
     yesterday === undefined
       ? base

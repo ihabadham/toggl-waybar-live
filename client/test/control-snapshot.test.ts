@@ -201,4 +201,30 @@ describe("bounded control snapshots", () => {
     expect(snapshot.todayEntriesOmitted).toBeGreaterThan(0);
     expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(48 * 1_024);
   });
+
+  it("drops a running Yesterday row that alone would exceed the frame budget", () => {
+    const {
+      workspaceId: _workspace,
+      userId: _user,
+      ...huge
+    } = entry("6000", "2026-08-26T20:00:00Z", "x".repeat(60_000));
+    const snapshot = boundedControlSnapshot(
+      base({
+        yesterday: {
+          availability: "unavailable",
+          partial: false,
+          key: "2026-08-26",
+          completedSeconds: 0,
+          currentContributes: true,
+          entryCount: 1,
+          entries: [{ ...huge, stop: null, durationSeconds: null }],
+          entriesOmitted: 0,
+          synchronizedAt: null,
+        },
+      }),
+      [],
+    );
+    expect(snapshot.yesterday).toMatchObject({ entries: [], entryCount: 1, entriesOmitted: 1 });
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(48 * 1_024);
+  });
 });

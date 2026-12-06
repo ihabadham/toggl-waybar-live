@@ -138,7 +138,15 @@ export function yesterdayProjection(
     const difference = Date.parse(right.start) - Date.parse(left.start);
     return difference === 0 ? compareEntryIds(right.id, left.id) : difference;
   });
-  const entries = ordered.slice(0, maximumYesterdayEntries);
+  // The running row is always listed; completed rows fill the remaining slots.
+  const running = ordered.filter((row) => row.stop === null);
+  const listed = new Set([
+    ...running,
+    ...ordered
+      .filter((row) => row.stop !== null)
+      .slice(0, maximumYesterdayEntries - running.length),
+  ]);
+  const entries = ordered.filter((row) => listed.has(row));
   return {
     availability: source.availability,
     partial: source.partial,
