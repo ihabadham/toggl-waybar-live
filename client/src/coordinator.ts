@@ -315,7 +315,10 @@ export class ClientCoordinator {
     return toRendererState(
       state,
       generatedAt,
-      yesterday?.currentContributes && yesterday.availability !== "unavailable"
+      // A capped day's total is not shown, so Waybar keeps today's total.
+      yesterday?.currentContributes &&
+        yesterday.availability !== "unavailable" &&
+        !yesterday.partial
         ? yesterday.completedSeconds
         : null,
     );
@@ -637,9 +640,15 @@ export class ClientCoordinator {
     // synchronization, since either cache can hold the newer edit.
     const rank = (candidate: YesterdaySource) =>
       (candidate.availability === "ready" ? 2 : 0) + (candidate.partial ? 0 : 1);
+    // A cache last synchronized before yesterday began never covered it.
     const source =
       sources
-        .filter((candidate) => candidate.availability !== "unavailable")
+        .filter(
+          (candidate) =>
+            candidate.availability !== "unavailable" &&
+            candidate.synchronizedAt !== null &&
+            Date.parse(candidate.synchronizedAt) >= Date.parse(window.start),
+        )
         .sort(
           (left, right) =>
             rank(right) - rank(left) ||
