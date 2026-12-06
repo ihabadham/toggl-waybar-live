@@ -633,8 +633,12 @@ export class ClientCoordinator {
     }
     const history = this.history.sourceContaining(window.start);
     if (history !== null) sources.push(history);
+    // Prefer a complete list: a capped week cache can miss entries that ready
+    // history holds.
+    const available = sources.filter((candidate) => candidate.availability !== "unavailable");
     const source =
-      sources.find((candidate) => candidate.availability !== "unavailable") ??
+      available.find((candidate) => !candidate.partial) ??
+      available[0] ??
       unavailableYesterdaySource;
     return yesterdayProjection(
       window,

@@ -1603,6 +1603,38 @@ describe("client coordinator", () => {
     });
   });
 
+  it("prefers complete history over a capped week cache for yesterday", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const lastDay = entry({
+      id: "oct-31",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const filler = Array.from({ length: 1_000 }, (_, index) =>
+      entry({
+        id: `nov-${index}`,
+        start: "2026-11-01T06:00:00Z",
+        stop: "2026-11-01T06:01:00Z",
+        durationSeconds: 60,
+      }),
+    );
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(
+        window.monthKey === "2026-10" ? [lastDay] : window.monthKey === "2026-11" ? filler : [],
+      ),
+    );
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      partial: false,
+      completedSeconds: 3_600,
+    });
+  });
+
   it("keeps a timer stopped after midnight on yesterday's timeline across a month boundary", async () => {
     const clock = new Date("2026-11-01T10:00:00Z");
     const running = entry({ id: "oct-late", start: "2026-10-31T20:00:00Z" });
