@@ -100,13 +100,14 @@ npm install
 systemctl --user daemon-reload
 systemctl --user restart toggl-waybar-live.service
 renderer="${XDG_DATA_HOME:-$HOME/.local/share}/toggl-waybar-live/client/renderer.mjs"
-pkill -f "^([^ ]*/)?node $(printf '%s' "$renderer" | sed 's/[][\\.*^$+?(){}|]/\\&/g')\$"
+pkill -f "^([^ ]*/)?node[^ /]* $(printf '%s' "$renderer" | sed 's/[][\\.*^$+?(){}|]/\\&/g')\$"
 systemctl --user restart toggl-waybar-drawer.service  # if installed
 ```
 
 Waybar keeps each renderer process running, so stop them after the daemon
-restart. The pattern matches only a `node` process running exactly that
-file, and the `sed` escapes the path, which `pkill` reads as a pattern. With
+restart. The pattern matches only a Node executable (`node`, `nodejs` or a
+versioned name) running exactly that file, and the `sed` escapes the path,
+which `pkill` reads as a pattern. With
 the example module's `restart-interval`, Waybar starts each one again within
 five seconds from the refreshed bundle. An older renderer cannot
 read a newer daemon's runtime fields and would show the bar as offline.
