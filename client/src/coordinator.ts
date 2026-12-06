@@ -344,7 +344,12 @@ export class ClientCoordinator {
       lastSynchronizedAt: state.lastSynchronizedAt,
       error: this.error,
     };
-    const todayEntries = chronologicalTodayEntries(state);
+    // Today's running row shows the same details as the current activity.
+    const todayEntries = chronologicalTodayEntries(
+      state.current === null || details === null
+        ? state
+        : { ...state, current: { ...state.current, ...details } },
+    );
     let snapshot = boundedControlSnapshot(base, todayEntries);
     // Details filled in from caches are optional. The frame is also packed
     // with only the details entries carry themselves, and the enriched frame
@@ -365,7 +370,7 @@ export class ClientCoordinator {
     ) {
       const plain = boundedControlSnapshot(
         { ...base, current: plainCurrent, yesterday: plainYesterday },
-        todayEntries,
+        chronologicalTodayEntries(state),
       );
       if (
         controlFrameBytes(snapshot) > maximumProjectedControlSnapshotBytes ||

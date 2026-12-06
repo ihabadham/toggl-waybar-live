@@ -2015,6 +2015,30 @@ describe("client coordinator", () => {
     expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
   });
 
+  it("shows a running timer started today with the same details in its timeline row", async () => {
+    const rich = entry({ id: "t-running", start: "2026-08-27T10:00:00Z" });
+    const narrow = { ...rich, projectName: null, projectColor: null };
+    const instance = coordinator(
+      api({
+        fetchToday: vi.fn(async () => success([rich])),
+        fetchMonth: vi.fn(async () => success([rich])),
+        fetchCurrent: vi.fn(async () => success(narrow)),
+      }),
+      { initialCurrent: narrow },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    const snapshot = instance.snapshot();
+    expect(snapshot.current).toMatchObject({ projectName: "Internal", projectColor: "#c9806b" });
+    expect(snapshot.todayEntries).toContainEqual(
+      expect.objectContaining({
+        id: "t-running",
+        projectName: "Internal",
+        projectColor: "#c9806b",
+      }),
+    );
+  });
+
   it("updates last month's history when a timer that started then is stopped", async () => {
     const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
     const stopped = entry({
