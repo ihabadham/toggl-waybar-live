@@ -112,7 +112,7 @@ describe("yesterday projection", () => {
 
     expect(controlYesterdayProjectionSchema.parse(projection)).toEqual(projection);
     expect(projection).toMatchObject({
-      availability: "ready",
+      availability: "stale",
       key: "2026-08-26",
       completedSeconds: 5_400,
       currentContributes: false,
@@ -275,6 +275,21 @@ describe("yesterday projection", () => {
       yesterdayProjection(window, source([], { synchronizedAt: "2026-08-26T21:00:00Z" }), null)
         .daySynchronized,
     ).toBe(true);
+  });
+
+  it("marks the day unsynchronized while a cached running row ended elsewhere", () => {
+    const projection = yesterdayProjection(
+      window,
+      source([
+        entry({ id: "80", start: "2026-08-26T10:00:00Z", stop: null, durationSeconds: null }),
+      ]),
+      null,
+    );
+    expect(projection).toMatchObject({
+      availability: "stale",
+      daySynchronized: false,
+      entryCount: 0,
+    });
   });
 
   it("ignores a timer that started today", () => {

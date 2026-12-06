@@ -147,8 +147,16 @@ export function yesterdayProjection(
       .slice(0, maximumYesterdayEntries - running.length),
   ]);
   const entries = ordered.filter((row) => listed.has(row));
+  // A cached row still running that is no longer the current timer ended
+  // somewhere else; its duration is unknown until the cache hears of it.
+  const endedElsewhere = source.entries.some(
+    (entry) =>
+      entry.stop === null && entry.id !== current?.id && instantBelongsToDay(entry.start, window),
+  );
   const daySynchronized =
-    source.synchronizedAt !== null && Date.parse(source.synchronizedAt) >= Date.parse(window.end);
+    !endedElsewhere &&
+    source.synchronizedAt !== null &&
+    Date.parse(source.synchronizedAt) >= Date.parse(window.end);
   return {
     // A read from before yesterday ended may miss its last entries, so it is
     // shown stale until a later read covers the whole day.
