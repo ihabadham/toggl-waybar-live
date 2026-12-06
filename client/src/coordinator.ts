@@ -990,6 +990,9 @@ export class ClientCoordinator {
     }
 
     if (stopped.status === 409) {
+      // Stopped elsewhere: its final duration is unknown here, so a month that
+      // cached it running needs its next read.
+      this.history.markEntryChanged(target.id);
       const next = setPending(applyConfirmedStoppedId(this.state, target.id), null);
       this.confirmStoppedEntry(target.id, next);
       this.commit(next, {

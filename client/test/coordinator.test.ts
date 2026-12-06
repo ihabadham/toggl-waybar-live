@@ -1470,6 +1470,33 @@ describe("client coordinator", () => {
     });
   });
 
+  it("marks last month stale when a timer that started then was already stopped elsewhere", async () => {
+    const running = entry({ id: "july-elsewhere", start: "2026-07-31T10:00:00Z" });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-07" ? [running] : []),
+    );
+    const instance = coordinator(
+      api({
+        fetchMonth,
+        fetchCurrent: vi.fn(async () => success(running)),
+        stopTimeEntry: vi.fn(async () => failure({ status: 409 })),
+      }),
+      { initialCurrent: running },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().history?.[0]).toMatchObject({
+      key: "2026-07",
+      availability: "ready",
+    });
+
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+    expect(instance.snapshot().history?.[0]).toMatchObject({
+      key: "2026-07",
+      availability: "stale",
+    });
+  });
+
   it("marks a 1,000-row month response partial", async () => {
     const monthEntries = Array.from({ length: 1_000 }, (_, index) =>
       entry({
