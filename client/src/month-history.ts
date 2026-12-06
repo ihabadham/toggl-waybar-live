@@ -1,6 +1,7 @@
 import type { NormalizedEntry, RelayMessage } from "@toggl-waybar-live/shared";
 import { DateTime } from "luxon";
 import type { ControlMonthProjection } from "./control-protocol.js";
+import { withKnownDetails } from "./month-state.js";
 import { instantBelongsToMonth, type MonthWindow, monthWindowAt } from "./month-window.js";
 import type { ApiResult, RichTogglEntry } from "./toggl-api.js";
 import type { CoordinatorRequestScheduler } from "./toggl-request-scheduler.js";
@@ -241,7 +242,8 @@ export class MonthHistory {
     if (action !== "deleted" && entry.stop === null && existing?.stop != null) return;
     month.entries.delete(entry.id);
     if (action !== "deleted" && instantBelongsToMonth(entry.start, month.window)) {
-      month.entries.set(entry.id, entry);
+      // Keep fetched project details the update lacks, as the week cache does.
+      month.entries.set(entry.id, withKnownDetails(entry, existing));
     }
   }
 

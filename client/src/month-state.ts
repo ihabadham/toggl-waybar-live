@@ -62,7 +62,7 @@ export function applyMonthEntry(
 // The current-entry endpoint omits project names and colors that the list
 // read already delivered; keep them while the entry stays in the same project.
 // Task names are not carried: a cleared task must stay cleared.
-function withKnownDetails(
+export function withKnownDetails(
   entry: NormalizedEntry,
   existing: NormalizedEntry | undefined,
 ): NormalizedEntry {

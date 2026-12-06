@@ -217,6 +217,19 @@ describe("historical months", () => {
     expect(h.history.snapshot()[0]).toMatchObject({ availability: "ready", partial: true });
   });
 
+  it("keeps fetched project details when an update lacks them", async () => {
+    const h = harness();
+    const rich = { ...entry("9", "2026-11-30T20:00:00Z", 3_600), projectColor: "#e36a00" };
+    h.setResult({ ok: true, data: [rich], quota: { remaining: 50, resetsInSeconds: 600 } });
+    await h.history.refresh();
+    h.history.applyConfirmedEntry({
+      ...entry("9", "2026-11-30T20:00:00Z", 7_200),
+      projectName: null,
+    } as never);
+    const cached = h.history.entries().find((row) => row.id === "9");
+    expect(cached).toMatchObject({ projectName: rich.projectName, projectColor: "#e36a00" });
+  });
+
   it("keeps history to two reads an hour across a month rollover", async () => {
     const h = harness();
     h.setNow("2026-11-30T21:30:00Z");
