@@ -105,6 +105,18 @@ describe("historical months", () => {
       availability: "unavailable",
       partial: true,
     });
+
+    h.setNow("2026-12-01T01:01:00Z");
+    h.setResult({
+      ok: false,
+      error: "request_failed",
+      mayHaveSucceeded: false,
+      permanent: false,
+      quota: { remaining: 50, resetsInSeconds: 600 },
+      status: 500,
+    });
+    await h.history.refresh();
+    expect(h.history.snapshot()[0]).toMatchObject({ availability: "unavailable" });
   });
 
   it("keeps history to two reads an hour across a month rollover", async () => {
