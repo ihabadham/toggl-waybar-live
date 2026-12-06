@@ -201,6 +201,20 @@ describe("historical months", () => {
       change: { action: "updated", entry: entry("echo-1", "2026-11-02T10:00:00Z", 60) },
     });
     expect(h.history.snapshot()[0]).toMatchObject({ availability: "ready", partial: true });
+    const echoed = entry("echo-2", "2026-11-02T10:00:00Z", 60);
+    h.history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: {
+        action: "updated",
+        entry: {
+          ...echoed,
+          start: "2026-11-02T10:00:00.000Z",
+          stop: new Date(Date.parse(echoed.stop ?? "")).toISOString(),
+        },
+      },
+    });
+    expect(h.history.snapshot()[0]).toMatchObject({ availability: "ready", partial: true });
   });
 
   it("keeps history to two reads an hour across a month rollover", async () => {
