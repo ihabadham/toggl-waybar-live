@@ -116,6 +116,30 @@ export const controlWeekProjectionSchema = controlMonthProjectionSchema.omit({ k
     .nullable(),
 });
 
+export const maximumYesterdayEntries = 30;
+
+export const controlYesterdayProjectionSchema = z
+  .strictObject({
+    availability: z.enum(["ready", "stale", "unavailable"]),
+    partial: z.boolean(),
+    key: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    completedSeconds: z.number().finite().nonnegative(),
+    currentContributes: z.boolean(),
+    entryCount: z.number().int().nonnegative(),
+    entries: z.array(controlTodayEntrySchema).max(maximumYesterdayEntries),
+    entriesOmitted: z.number().int().nonnegative(),
+    synchronizedAt: rfc3339Schema.nullable(),
+    // True when the source was read after yesterday ended.
+    daySynchronized: z.boolean().optional(),
+  })
+  .refine(
+    (yesterday) => yesterday.entries.length + yesterday.entriesOmitted === yesterday.entryCount,
+    {
+      message: "Yesterday entry accounting is inconsistent",
+      path: ["entriesOmitted"],
+    },
+  );
+
 export const controlSnapshotSchema = z
   .strictObject({
     version: z.literal(1),
@@ -134,6 +158,7 @@ export const controlSnapshotSchema = z
     month: controlMonthProjectionSchema,
     week: controlWeekProjectionSchema.optional(),
     history: z.array(controlMonthProjectionSchema).max(2).optional(),
+    yesterday: controlYesterdayProjectionSchema.optional(),
     presets: z.array(resumePresetSchema).max(maximumPresets),
     generatedAt: rfc3339Schema,
     lastSynchronizedAt: rfc3339Schema.nullable(),
@@ -182,3 +207,4 @@ export type ControlTodayEntry = z.infer<typeof controlTodayEntrySchema>;
 export type ControlMonthProjection = z.infer<typeof controlMonthProjectionSchema>;
 export type ControlWeekProjection = z.infer<typeof controlWeekProjectionSchema>;
 export type ControlSnapshot = z.infer<typeof controlSnapshotSchema>;
+export type ControlYesterdayProjection = z.infer<typeof controlYesterdayProjectionSchema>;

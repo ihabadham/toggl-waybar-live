@@ -13,7 +13,7 @@ export type ControlSnapshotBase = Omit<
   "todayEntries" | "todayEntryCount" | "todayEntriesOmitted"
 >;
 
-function compareEntryIds(left: string, right: string): number {
+export function compareEntryIds(left: string, right: string): number {
   if (left.length !== right.length) {
     return left.length - right.length;
   }
@@ -57,14 +57,71 @@ export function chronologicalTodayEntries(state: ClientState): ControlTodayEntry
   });
 }
 
+// Yesterday's running row is reserved first, then Today's rows are packed, and
+// Yesterday's completed rows fill the remaining budget, so neither timeline
+// can push a frame past the wire limit.
 export function boundedControlSnapshot(
   base: ControlSnapshotBase,
   entries: readonly ControlTodayEntry[],
   maximumBytes = maximumProjectedControlSnapshotBytes,
 ): ControlSnapshot {
+  const snapshot = packedControlSnapshot(base, entries, maximumBytes);
+  const { yesterday: _omitted, ...withoutYesterday } = base;
+  // Yesterday must never make a snapshot undeliverable. When the rest of the
+  // snapshot leaves no room even for Yesterday's empty summary, it is left out
+  // and the drawer shows Yesterday as unavailable.
+  if (snapshot.yesterday !== undefined && controlFrameBytes(snapshot) > maximumBytes) {
+    return packedControlSnapshot(withoutYesterday, entries, maximumBytes);
+  }
+  // An unavailable Yesterday with no rows at all shows the same waiting state
+  // as no Yesterday, so it must not take room from Today's rows. One whose
+  // running row was left out for size still carries that omission.
+  if (snapshot.yesterday?.availability === "unavailable" && snapshot.yesterday.entryCount === 0) {
+    const without = packedControlSnapshot(withoutYesterday, entries, maximumBytes);
+    if (without.todayEntries.length > snapshot.todayEntries.length) return without;
+  }
+  return snapshot;
+}
+
+function packedControlSnapshot(
+  base: ControlSnapshotBase,
+  entries: readonly ControlTodayEntry[],
+  maximumBytes: number,
+): ControlSnapshot {
+  const yesterday = base.yesterday;
+  // A timer still running from yesterday is live state, so its row is kept
+  // ahead of Today's rows; completed Yesterday rows fill what remains.
+  const runningRows = yesterday?.entries.filter((row) => row.stop === null) ?? [];
+  // A running row is dropped only if it alone would exceed the frame budget.
+  const yesterdayRunning =
+    yesterday !== undefined &&
+    controlFrameBytes({
+      ...base,
+      yesterday: {
+        ...yesterday,
+        entries: runningRows,
+        entriesOmitted: yesterday.entryCount - runningRows.length,
+      },
+      todayEntries: [],
+      todayEntryCount: entries.length,
+      todayEntriesOmitted: entries.length,
+    }) <= maximumBytes
+      ? runningRows
+      : [];
+  const todayBase: ControlSnapshotBase =
+    yesterday === undefined
+      ? base
+      : {
+          ...base,
+          yesterday: {
+            ...yesterday,
+            entries: yesterdayRunning,
+            entriesOmitted: yesterday.entryCount - yesterdayRunning.length,
+          },
+        };
   const todayEntryCount = entries.length;
   let snapshot: ControlSnapshot = {
-    ...base,
+    ...todayBase,
     todayEntries: [],
     todayEntryCount,
     todayEntriesOmitted: todayEntryCount,
@@ -73,7 +130,7 @@ export function boundedControlSnapshot(
   for (const entry of entries.slice(0, maximumTodayEntries)) {
     const nextEntries = [...selected, entry];
     const candidate: ControlSnapshot = {
-      ...base,
+      ...todayBase,
       todayEntries: nextEntries,
       todayEntryCount,
       todayEntriesOmitted: todayEntryCount - nextEntries.length,
@@ -84,5 +141,36 @@ export function boundedControlSnapshot(
     selected.push(entry);
     snapshot = candidate;
   }
-  return snapshot;
+  if (yesterday === undefined) {
+    return snapshot;
+  }
+
+  const yesterdayRows: ControlTodayEntry[] = [...yesterdayRunning];
+  for (const row of yesterday.entries.filter((entry) => entry.stop !== null)) {
+    const nextRows = [...yesterdayRows, row];
+    const candidate: ControlSnapshot = {
+      ...snapshot,
+      yesterday: {
+        ...yesterday,
+        entries: nextRows,
+        entriesOmitted: yesterday.entryCount - nextRows.length,
+      },
+    };
+    if (controlFrameBytes(candidate) > maximumBytes) {
+      break;
+    }
+    yesterdayRows.push(row);
+    snapshot = candidate;
+  }
+  // The running row was reserved first; list the kept rows newest first.
+  const keep = new Set(snapshot.yesterday?.entries ?? []);
+  return snapshot.yesterday === undefined
+    ? snapshot
+    : {
+        ...snapshot,
+        yesterday: {
+          ...snapshot.yesterday,
+          entries: yesterday.entries.filter((row) => keep.has(row)),
+        },
+      };
 }

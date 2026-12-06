@@ -447,3 +447,183 @@ describe("month history view", () => {
     });
   });
 });
+
+describe("yesterday view", () => {
+  const completed = {
+    id: "90",
+    description: "",
+    projectId: "303",
+    projectName: "Internal",
+    projectColor: "#c9806b" as const,
+    taskName: "Planning",
+    start: "2026-08-26T06:00:00Z",
+    stop: "2026-08-26T08:30:00Z",
+    durationSeconds: 9_000,
+  };
+
+  it("shows yesterday's total, entry count, and timeline rows", () => {
+    const view = drawerView(
+      snapshot({
+        yesterday: {
+          availability: "ready",
+          partial: false,
+          key: "2026-08-26",
+          completedSeconds: 9_000,
+          currentContributes: false,
+          entryCount: 32,
+          entries: [completed],
+          entriesOmitted: 31,
+          synchronizedAt: "2026-08-27T09:00:00Z",
+        },
+      }),
+      "2026-08-27T11:00:00Z",
+    );
+
+    expect(view.yesterday).toEqual({
+      availability: "ready",
+      value: "2h 30m",
+      cue: "",
+      confirmedEmpty: false,
+      entryCountLabel: "32 entries",
+      entriesOmittedLabel: "31 more entries not shown",
+      entries: [
+        {
+          id: "90",
+          label: "Planning",
+          context: "Internal · Planning",
+          markerColor: "#c9806b",
+          markerVisible: true,
+          range: "09:00 – 11:30",
+          duration: "02:30:00",
+          running: false,
+        },
+      ],
+    });
+  });
+
+  it("adds a timer still running from yesterday and withholds a capped total", () => {
+    const view = drawerView(
+      snapshot({
+        current: {
+          id: "101",
+          workspaceId: "202",
+          description: "Review",
+          projectId: "303",
+          projectColor: "#c9806b",
+          projectName: "Internal",
+          start: "2026-08-26T20:00:00Z",
+          taskName: "PR review",
+        },
+        currentContributesToToday: false,
+        yesterday: {
+          availability: "stale",
+          partial: true,
+          key: "2026-08-26",
+          completedSeconds: 9_000,
+          currentContributes: true,
+          entryCount: 1,
+          entries: [
+            {
+              ...completed,
+              id: "101",
+              start: "2026-08-26T20:00:00Z",
+              stop: null,
+              durationSeconds: null,
+            },
+          ],
+          entriesOmitted: 0,
+          synchronizedAt: "2026-08-27T09:00:00Z",
+        },
+      }),
+      "2026-08-26T21:00:00Z",
+    );
+
+    expect(view.yesterday).toMatchObject({
+      value: "—",
+      cue: "partial · stale",
+      entryCountLabel: "1 entry",
+      entries: [{ range: "23:00 – Now", duration: "01:00:00", running: true }],
+    });
+  });
+
+  it("claims an empty day only when the day is complete", () => {
+    const empty = {
+      availability: "ready" as const,
+      partial: false,
+      key: "2026-08-26",
+      completedSeconds: 0,
+      currentContributes: false,
+      entryCount: 0,
+      entries: [],
+      entriesOmitted: 0,
+      synchronizedAt: "2026-08-27T09:00:00Z",
+      daySynchronized: true,
+    };
+    expect(drawerView(snapshot({ yesterday: empty })).yesterday.confirmedEmpty).toBe(true);
+    expect(
+      drawerView(snapshot({ yesterday: { ...empty, daySynchronized: false } })).yesterday
+        .confirmedEmpty,
+    ).toBe(false);
+    expect(
+      drawerView(snapshot({ yesterday: { ...empty, partial: true } })).yesterday.confirmedEmpty,
+    ).toBe(false);
+    expect(
+      drawerView(snapshot({ yesterday: { ...empty, entryCount: 3, entriesOmitted: 3 } })).yesterday
+        .confirmedEmpty,
+    ).toBe(false);
+    expect(
+      drawerView(snapshot({ yesterday: { ...empty, availability: "stale" } })).yesterday
+        .confirmedEmpty,
+    ).toBe(false);
+  });
+
+  it("acknowledges a running row left out while Yesterday is unavailable", () => {
+    const view = drawerView(
+      snapshot({
+        yesterday: {
+          availability: "unavailable",
+          partial: false,
+          key: "2026-08-26",
+          completedSeconds: 0,
+          currentContributes: true,
+          entryCount: 1,
+          entries: [],
+          entriesOmitted: 1,
+          synchronizedAt: null,
+        },
+      }),
+    ).yesterday;
+    expect(view.entryCountLabel).toBe("Waiting for sync");
+    expect(view.entriesOmittedLabel).not.toBe("");
+  });
+
+  it("waits for data from older daemons and before the first sync", () => {
+    const pending = {
+      availability: "unavailable",
+      value: "—",
+      cue: "",
+      confirmedEmpty: false,
+      entryCountLabel: "Waiting for sync",
+      entries: [],
+      entriesOmittedLabel: "",
+    };
+    expect(drawerView(snapshot()).yesterday).toEqual(pending);
+    expect(
+      drawerView(
+        snapshot({
+          yesterday: {
+            availability: "unavailable",
+            partial: false,
+            key: "2026-08-26",
+            completedSeconds: 0,
+            currentContributes: false,
+            entryCount: 0,
+            entries: [],
+            entriesOmitted: 0,
+            synchronizedAt: null,
+          },
+        }),
+      ).yesterday,
+    ).toEqual(pending);
+  });
+});

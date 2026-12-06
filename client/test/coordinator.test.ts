@@ -1,13 +1,15 @@
 import type { RelayMessage } from "@toggl-waybar-live/shared";
 import { describe, expect, it, vi } from "vitest";
-
+import { type ControlSnapshot, controlFrameBytes } from "../src/control-protocol.js";
+import { maximumProjectedControlSnapshotBytes } from "../src/control-snapshot.js";
 import {
   ClientCoordinator,
   type ClientCoordinatorOptions,
   type CoordinatorApi,
 } from "../src/coordinator.js";
+import { drawerView } from "../src/drawer-view.js";
 import type { ResumePreset } from "../src/presets.js";
-import { createState, setConnection } from "../src/state.js";
+import { createState, fitsRuntimeState, setConnection } from "../src/state.js";
 import { type ApiResult, type RichTogglEntry, TogglApi } from "../src/toggl-api.js";
 import {
   type CoordinatorRequestScheduler,
@@ -170,6 +172,7 @@ function coordinator(
     quotaRecord?: (result: ApiResult<unknown>, now: number) => void;
     requestScheduler?: CoordinatorRequestScheduler;
     now?: () => Date;
+    weekStart?: number;
   } = {},
 ): ClientCoordinator {
   let initialState = createState("2026-08-27");
@@ -179,7 +182,7 @@ function coordinator(
   const instance = new ClientCoordinator({
     api: apiValue,
     timezone: "Africa/Cairo",
-    weekStart: 0,
+    weekStart: options.weekStart ?? 0,
     quotaGate: options.quotaGate ?? { record: options.quotaRecord ?? vi.fn() },
     requestScheduler: options.requestScheduler ?? immediateScheduler(),
     now: options.now ?? (() => now),
@@ -1434,6 +1437,609 @@ describe("client coordinator", () => {
     });
   });
 
+  it("projects yesterday from the current period's entries with their own colors", async () => {
+    const earlyYesterday = entry({
+      id: "y-1",
+      start: "2026-08-25T21:30:00Z",
+      stop: "2026-08-25T22:00:00Z",
+      durationSeconds: 1_800,
+      taskName: "Controls",
+    });
+    const lateYesterday = entry({
+      id: "y-2",
+      projectColor: null,
+      start: "2026-08-26T15:00:00Z",
+      stop: "2026-08-26T16:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const dayBefore = entry({
+      id: "y-0",
+      start: "2026-08-25T20:00:00Z",
+      stop: "2026-08-25T20:30:00Z",
+      durationSeconds: 1_800,
+    });
+    const instance = coordinator(
+      api({ fetchMonth: vi.fn(async () => success([dayBefore, earlyYesterday, lateYesterday])) }),
+    );
+
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "unavailable",
+      key: "2026-08-26",
+    });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      key: "2026-08-26",
+      completedSeconds: 5_400,
+      entryCount: 2,
+      entries: [
+        { id: "y-2", projectColor: null, taskName: null },
+        { id: "y-1", projectColor: "#c9806b", taskName: "Controls" },
+      ],
+    });
+  });
+
+  it("projects yesterday from cached history on the first day of a month and week", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const lastDay = entry({
+      id: "oct-31",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T11:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [lastDay] : []),
+    );
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock });
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "unavailable",
+      key: "2026-10-31",
+    });
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      key: "2026-10-31",
+      completedSeconds: 7_200,
+      entryCount: 1,
+      entries: [{ id: "oct-31" }],
+    });
+  });
+
+  it("fills a timer running since yesterday with its project and totals it toward yesterday", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const running = entry({
+      id: "y-running",
+      projectName: null,
+      projectColor: null,
+      start: "2026-08-26T20:00:00Z",
+    });
+    const instance = coordinator(
+      api({
+        fetchMonth: vi.fn(async () => success([earlier])),
+        fetchCurrent: vi.fn(async () => success(running)),
+      }),
+      { initialCurrent: running },
+    );
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().current).toMatchObject({
+      id: "y-running",
+      projectName: "Internal",
+      projectColor: "#c9806b",
+    });
+    expect(instance.rendererState()).toMatchObject({
+      projectName: "Internal",
+      runningContributesToToday: false,
+      runningContributesToYesterday: true,
+      todayTrackedSeconds: 0,
+      yesterdayTrackedSeconds: 7_200 + 16 * 3_600,
+    });
+  });
+
+  it("moves a running timer from Today to Yesterday in a snapshot taken just after midnight", async () => {
+    let clock = new Date("2026-08-26T20:30:00Z");
+    const earlier = entry({
+      id: "y-earlier",
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const running = entry({ id: "y-running", start: "2026-08-26T20:00:00Z" });
+    const instance = coordinator(
+      api({
+        fetchToday: vi.fn(async () => success([earlier, running])),
+        fetchMonth: vi.fn(async () => success([earlier])),
+        fetchCurrent: vi.fn(async () => success(running)),
+      }),
+      { initialCurrent: running, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    // Local midnight passes before the daemon's next day update.
+    clock = new Date("2026-08-26T21:30:00Z");
+    const snapshot = instance.snapshot();
+    expect(snapshot).toMatchObject({
+      completedTodaySeconds: 0,
+      currentContributesToToday: false,
+      todayEntries: [],
+      yesterday: { key: "2026-08-26", currentContributes: true, completedSeconds: 7_200 },
+    });
+    expect(instance.rendererState()).toMatchObject({
+      runningContributesToToday: false,
+      runningContributesToYesterday: true,
+      todayTrackedSeconds: 0,
+    });
+  });
+
+  it("keeps Waybar on yesterday's total when the control frame has no room for Yesterday", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = (description: string) => {
+      const running = entry({ id: "y-running", description, start: "2026-08-26T20:00:00Z" });
+      return coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+    };
+    const frameWithoutYesterday = async (length: number) => {
+      const probe = build("y".repeat(length));
+      await expect(probe.reconcile("full")).resolves.toBe("completed");
+      const { yesterday: _yesterday, ...rest } = probe.snapshot();
+      return controlFrameBytes(rest);
+    };
+    // The description appears in more than one place, so measure its cost per
+    // character and leave the frame a few bytes short of room for Yesterday.
+    const base = await frameWithoutYesterday(1);
+    const perCharacter = ((await frameWithoutYesterday(1_001)) - base) / 1_000;
+    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 40) / perCharacter);
+    const instance = build("y".repeat(1 + padding));
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    const snapshot = instance.snapshot();
+    expect(snapshot.yesterday).toBeUndefined();
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+    expect(instance.rendererState()).toMatchObject({
+      runningContributesToYesterday: true,
+      yesterdayTrackedSeconds: 7_200 + 16 * 3_600,
+    });
+  });
+
+  it.each([
+    ["another entry of its project", false],
+    ["the running entry's own cached row", true],
+  ])(
+    "drops a cached project name from %s that would push the snapshot past its size limit",
+    async (_source, own) => {
+      const earlier = entry({
+        id: "y-earlier",
+        projectName: "P".repeat(250),
+        start: "2026-08-26T06:00:00Z",
+        stop: "2026-08-26T08:00:00Z",
+        durationSeconds: 7_200,
+      });
+      const build = (description: string) => {
+        const running = entry({
+          id: "y-running",
+          description,
+          projectName: null,
+          start: "2026-08-26T20:00:00Z",
+        });
+        const ownRow = { ...running, description: "Own", projectName: "P".repeat(250) };
+        return coordinator(
+          api({
+            fetchMonth: vi.fn(async () => success(own ? [ownRow] : [earlier])),
+            fetchCurrent: vi.fn(async () => success(running)),
+          }),
+          { initialCurrent: running },
+        );
+      };
+      // Frame size with the timer's own details and no Yesterday summary.
+      const plainFrame = async (length: number) => {
+        const probe = build("y".repeat(length));
+        await expect(probe.reconcile("full")).resolves.toBe("completed");
+        const { yesterday: _yesterday, ...rest } = probe.snapshot();
+        return controlFrameBytes({
+          ...rest,
+          current: rest.current === null ? null : { ...rest.current, projectName: null },
+        });
+      };
+      const base = await plainFrame(1);
+      const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
+      // Leave room for the timer's own details but not for the borrowed name.
+      const padding = Math.floor(
+        (maximumProjectedControlSnapshotBytes - base - 100) / perCharacter,
+      );
+      const instance = build("y".repeat(1 + padding));
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+      const snapshot = instance.snapshot();
+      expect(snapshot.current).toMatchObject({ id: "y-running", projectName: null });
+      expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+      // Waybar's file has its own, larger limit and keeps the name.
+      expect(instance.rendererState().projectName).toHaveLength(250);
+    },
+  );
+
+  it("drops a borrowed project name that would make Waybar's file unreadable", async () => {
+    // An entry today names the project; the timer, started yesterday and
+    // reported only by the relay, is not among the presets, so its
+    // description appears once in the drawer snapshot but twice in Waybar's file.
+    const named = entry({
+      id: "t-named",
+      projectName: "P".repeat(200),
+      start: "2026-08-27T06:00:00Z",
+      stop: "2026-08-27T07:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const started = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(api(), { initialCurrent: running });
+      instance.applyRelay(changed(named, "created"));
+      return instance;
+    };
+    const plainBytes = async (length: number) =>
+      Buffer.byteLength(
+        JSON.stringify({
+          ...(await started("y".repeat(length))).rendererState(),
+          projectName: null,
+        }),
+        "utf8",
+      );
+    const base = await plainBytes(1);
+    const perCharacter = ((await plainBytes(1_001)) - base) / 1_000;
+    // Leave room for the timer's own details but not for the borrowed name.
+    const padding = Math.floor((64 * 1_024 - base - 100) / perCharacter);
+    const instance = await started("y".repeat(1 + padding));
+
+    expect(instance.snapshot().current?.projectName).toHaveLength(200);
+    const renderer = instance.rendererState();
+    expect(renderer.projectName).toBeNull();
+    expect(fitsRuntimeState(renderer)).toBe(true);
+  });
+
+  it("writes what older daemons wrote when Yesterday's total would overflow Waybar's file", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = async (description: string) => {
+      const running = entry({ id: "y-running", description, start: "2026-08-26T20:00:00Z" });
+      const instance = coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    // Runtime file size without the Yesterday fields.
+    const olderBytes = async (length: number) => {
+      const {
+        yesterdayTrackedSeconds: _seconds,
+        runningContributesToYesterday: _contributes,
+        ...older
+      } = (await build("y".repeat(length))).rendererState();
+      return Buffer.byteLength(JSON.stringify(older), "utf8");
+    };
+    const base = await olderBytes(1);
+    const perCharacter = ((await olderBytes(1_001)) - base) / 1_000;
+    // Leave room for the older fields but not for Yesterday's.
+    const padding = Math.floor((64 * 1_024 - base - 20) / perCharacter);
+    const renderer = (await build("y".repeat(1 + padding))).rendererState();
+
+    expect(renderer).not.toHaveProperty("yesterdayTrackedSeconds");
+    expect(renderer).not.toHaveProperty("runningContributesToYesterday");
+    expect(fitsRuntimeState(renderer)).toBe(true);
+  });
+
+  it("prefers the running entry's own cached details over another entry of its project", async () => {
+    const olderToday = entry({
+      id: "t-older",
+      projectName: "Old name",
+      projectColor: "#111111",
+      start: "2026-08-27T06:00:00Z",
+      stop: "2026-08-27T07:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const ownRow = entry({
+      id: "y-running",
+      projectName: "New name",
+      projectColor: "#222222",
+      start: "2026-08-26T20:00:00Z",
+    });
+    const narrow = { ...ownRow, projectName: null, projectColor: null };
+    const instance = coordinator(
+      api({
+        fetchToday: vi.fn(async () => success([olderToday])),
+        fetchMonth: vi.fn(async () => success([olderToday, ownRow])),
+        fetchCurrent: vi.fn(async () => success(narrow)),
+      }),
+      { initialCurrent: narrow },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    expect(instance.snapshot().current).toMatchObject({
+      projectName: "New name",
+      projectColor: "#222222",
+    });
+    expect(instance.snapshot().yesterday?.entries[0]).toMatchObject({
+      id: "y-running",
+      projectName: "New name",
+      projectColor: "#222222",
+    });
+    expect(instance.rendererState().projectName).toBe("New name");
+  });
+
+  it("keeps Yesterday's total in Waybar's file when only a cached project name does not fit", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      projectName: "P".repeat(250),
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    // Runtime file size with Yesterday's fields but without the cached name.
+    const withoutName = async (length: number) =>
+      Buffer.byteLength(
+        JSON.stringify({ ...(await build("y".repeat(length))).rendererState(), projectName: null }),
+        "utf8",
+      );
+    const base = await withoutName(1);
+    const perCharacter = ((await withoutName(1_001)) - base) / 1_000;
+    // Leave room for Yesterday's fields but not for the cached name.
+    const padding = Math.floor((64 * 1_024 - base - 100) / perCharacter);
+    const renderer = (await build("y".repeat(1 + padding))).rendererState();
+
+    expect(renderer).toMatchObject({ projectName: null, runningContributesToYesterday: true });
+    expect(fitsRuntimeState(renderer)).toBe(true);
+  });
+
+  it("keeps Yesterday in the drawer frame ahead of a cached project name", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      projectName: "P".repeat(250),
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    // Frame size with Yesterday's summary (no rows) and the stored details.
+    const plainFrame = async (length: number) => {
+      const snapshot = (await build("y".repeat(length))).snapshot();
+      return controlFrameBytes({
+        ...snapshot,
+        current: snapshot.current === null ? null : { ...snapshot.current, projectName: null },
+        yesterday:
+          snapshot.yesterday === undefined
+            ? undefined
+            : {
+                ...snapshot.yesterday,
+                entries: [],
+                entriesOmitted: snapshot.yesterday.entryCount,
+              },
+      });
+    };
+    const base = await plainFrame(1);
+    const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
+    // Room for Yesterday's summary with the stored details, not with the name.
+    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 100) / perCharacter);
+    const snapshot = (await build("y".repeat(1 + padding))).snapshot();
+
+    expect(snapshot.yesterday).toMatchObject({ key: "2026-08-26", completedSeconds: 7_200 });
+    expect(snapshot.current?.projectName).toBeNull();
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+  });
+
+  it("keeps Yesterday's running row ahead of cached project details in the drawer frame", async () => {
+    // The named entry is from the day before yesterday, so Yesterday lists
+    // only the running row.
+    const earlier = entry({
+      id: "y-earlier",
+      projectName: "P".repeat(250),
+      start: "2026-08-25T06:00:00Z",
+      stop: "2026-08-25T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    // Frame size with every row listed and only the details entries carry.
+    const plainFrame = async (length: number) => {
+      const snapshot = (await build("y".repeat(length))).snapshot();
+      return controlFrameBytes({
+        ...snapshot,
+        current: snapshot.current === null ? null : { ...snapshot.current, projectName: null },
+        yesterday:
+          snapshot.yesterday === undefined
+            ? undefined
+            : {
+                ...snapshot.yesterday,
+                entries: snapshot.yesterday.entries.map((row) =>
+                  row.stop === null ? { ...row, projectName: null } : row,
+                ),
+              },
+      });
+    };
+    const base = await plainFrame(1);
+    const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
+    // Room for the running row with stored details, not with the cached name.
+    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 300) / perCharacter);
+    const snapshot = (await build("y".repeat(1 + padding))).snapshot();
+
+    expect(snapshot.yesterday?.entries).toContainEqual(
+      expect.objectContaining({ id: "y-running", stop: null, projectName: null }),
+    );
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+  });
+
+  it("keeps a Today row ahead of cached project details in the drawer frame", async () => {
+    const named = entry({
+      id: "y-named",
+      projectName: "P".repeat(250),
+      start: "2026-08-25T06:00:00Z",
+      stop: "2026-08-25T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    // A short completed row yesterday, and a larger completed row today.
+    const shortYesterday = entry({
+      id: "y-short",
+      projectId: "500",
+      projectName: null,
+      description: "S",
+      start: "2026-08-26T09:00:00Z",
+      stop: "2026-08-26T09:30:00Z",
+      durationSeconds: 1_800,
+    });
+    const largeToday = entry({
+      id: "t-large",
+      projectId: "500",
+      projectName: null,
+      description: "L".repeat(1_000),
+      start: "2026-08-27T06:00:00Z",
+      stop: "2026-08-27T07:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const build = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(
+        api({
+          fetchToday: vi.fn(async () => success([largeToday])),
+          fetchMonth: vi.fn(async () => success([named, shortYesterday, largeToday])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    const strip = (snapshot: ControlSnapshot) => ({
+      ...snapshot,
+      current: snapshot.current === null ? null : { ...snapshot.current, projectName: null },
+      yesterday:
+        snapshot.yesterday === undefined
+          ? undefined
+          : {
+              ...snapshot.yesterday,
+              entries: snapshot.yesterday.entries
+                .filter((row) => row.stop === null)
+                .map((row) => ({ ...row, projectName: null })),
+              entriesOmitted: snapshot.yesterday.entryCount - 1,
+            },
+    });
+    // Frame size with the running row and the Today row, stored details only.
+    const plainFrame = async (length: number) =>
+      controlFrameBytes(strip((await build("y".repeat(length))).snapshot()));
+    const base = await plainFrame(1);
+    const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
+    // Room for the Today row with stored details; with the cached name on both
+    // copies only the short Yesterday row would fit.
+    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 150) / perCharacter);
+    const snapshot = (await build("y".repeat(1 + padding))).snapshot();
+
+    expect(snapshot.todayEntries.map((row) => row.id)).toEqual(["t-large"]);
+    expect(snapshot.current?.projectName).toBeNull();
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+  });
+
+  it("shows a running timer started today with the same details in its timeline row", async () => {
+    const rich = entry({ id: "t-running", start: "2026-08-27T10:00:00Z" });
+    const narrow = { ...rich, projectName: null, projectColor: null };
+    const instance = coordinator(
+      api({
+        fetchToday: vi.fn(async () => success([rich])),
+        fetchMonth: vi.fn(async () => success([rich])),
+        fetchCurrent: vi.fn(async () => success(narrow)),
+      }),
+      { initialCurrent: narrow },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    const snapshot = instance.snapshot();
+    expect(snapshot.current).toMatchObject({ projectName: "Internal", projectColor: "#c9806b" });
+    expect(snapshot.todayEntries).toContainEqual(
+      expect.objectContaining({
+        id: "t-running",
+        projectName: "Internal",
+        projectColor: "#c9806b",
+      }),
+    );
+  });
+
   it("updates last month's history when a timer that started then is stopped", async () => {
     const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
     const stopped = entry({
@@ -1470,6 +2076,234 @@ describe("client coordinator", () => {
     });
   });
 
+  it("reads yesterday from history when the week's cache has not synchronized", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const lastDay = entry({
+      id: "oct-31",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      window.monthKey === "2026-10"
+        ? success([lastDay])
+        : window.monthKey === "2026-11"
+          ? failure()
+          : success([]),
+    );
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      key: "2026-10-31",
+      completedSeconds: 3_600,
+    });
+  });
+
+  it("prefers complete history over a capped week cache for yesterday", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const lastDay = entry({
+      id: "oct-31",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const filler = Array.from({ length: 1_000 }, (_, index) =>
+      entry({
+        id: `nov-${index}`,
+        start: "2026-11-01T06:00:00Z",
+        stop: "2026-11-01T06:01:00Z",
+        durationSeconds: 60,
+      }),
+    );
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(
+        window.monthKey === "2026-10" ? [lastDay] : window.monthKey === "2026-11" ? filler : [],
+      ),
+    );
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      partial: false,
+      completedSeconds: 3_600,
+    });
+  });
+
+  it("prefers synchronized history over a stale week cache for yesterday", async () => {
+    let clock = new Date("2026-10-31T20:00:00Z");
+    const early = entry({
+      id: "oct-31-early",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const late = entry({
+      id: "oct-31-late",
+      start: "2026-10-31T12:00:00Z",
+      stop: "2026-10-31T13:00:00Z",
+      durationSeconds: 3_600,
+    });
+    let monthCalls = 0;
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) => {
+      monthCalls += 1;
+      if (window.monthKey === "2026-10" && monthCalls === 1) return success([early]);
+      if (window.monthKey === "2026-11") return failure();
+      return success(window.monthKey === "2026-10" ? [early, late] : []);
+    });
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    clock = new Date("2026-11-01T10:00:00Z");
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-10-31",
+      availability: "ready",
+      completedSeconds: 7_200,
+    });
+  });
+
+  it("uses the more recently synchronized cache for yesterday when both are ready", async () => {
+    let clock = new Date("2026-11-01T10:00:00Z");
+    const early = entry({
+      id: "oct-31-early",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const late = entry({
+      id: "oct-31-late",
+      start: "2026-10-31T12:00:00Z",
+      stop: "2026-10-31T13:00:00Z",
+      durationSeconds: 3_600,
+    });
+    let periodReady = false;
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) => {
+      if (window.monthKey === "2026-10") return success([early]);
+      if (window.monthKey === "2026-11") return periodReady ? success([early, late]) : failure();
+      return success([]);
+    });
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({ completedSeconds: 3_600 });
+
+    periodReady = true;
+    clock = new Date("2026-11-01T11:05:00Z");
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      completedSeconds: 7_200,
+    });
+  });
+
+  it("does not treat a cache last synced before yesterday as covering it", async () => {
+    let clock = new Date("2026-10-31T12:00:00Z");
+    let periodOk = true;
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      window.monthKey === "2026-11" && !periodOk ? failure() : success([]),
+    );
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    periodOk = false;
+    clock = new Date("2026-11-02T10:00:00Z");
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-11-01",
+      availability: "unavailable",
+      entryCount: 0,
+    });
+  });
+
+  it("keeps a stale complete history total over a ready capped week cache", async () => {
+    let clock = new Date("2026-11-01T06:00:00Z");
+    const lastDay = entry({
+      id: "oct-31",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const filler = Array.from({ length: 1_000 }, (_, index) =>
+      entry({
+        id: `nov-${index}`,
+        start: "2026-11-01T05:00:00Z",
+        stop: "2026-11-01T05:01:00Z",
+        durationSeconds: 60,
+      }),
+    );
+    let periodReady = false;
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) => {
+      if (window.monthKey === "2026-10") return success([lastDay]);
+      if (window.monthKey === "2026-11") return periodReady ? success(filler) : failure();
+      return success([]);
+    });
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+
+    periodReady = true;
+    clock = new Date("2026-11-01T07:30:00Z");
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "stale",
+      partial: false,
+      completedSeconds: 3_600,
+    });
+  });
+
+  it("does not count a read that began before midnight as covering yesterday", async () => {
+    let clock = new Date("2026-08-26T20:59:00Z");
+    const fetchMonth = vi.fn(async () => {
+      clock = new Date("2026-08-26T21:01:00Z");
+      return success([]);
+    });
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-08-26",
+      daySynchronized: false,
+      availability: "stale",
+    });
+  });
+
+  it("keeps a timer stopped after midnight on yesterday's timeline across a month boundary", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const running = entry({ id: "oct-late", start: "2026-10-31T20:00:00Z" });
+    const stopped = entry({ ...running, stop: "2026-11-01T10:00:00Z", durationSeconds: 50_400 });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [running] : []),
+    );
+    const instance = coordinator(
+      api({
+        fetchMonth,
+        fetchCurrent: vi.fn(async () => success(running)),
+        stopTimeEntry: vi.fn(async () => success(stopped)),
+      }),
+      { now: () => clock, initialCurrent: running },
+    );
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      currentContributes: true,
+      entryCount: 1,
+    });
+
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+    expect(instance.snapshot().yesterday).toMatchObject({
+      currentContributes: false,
+      completedSeconds: 50_400,
+      entries: [{ id: "oct-late", durationSeconds: 50_400 }],
+    });
+  });
+
   it("marks last month stale when a timer that started then was already stopped elsewhere", async () => {
     const running = entry({ id: "july-elsewhere", start: "2026-07-31T10:00:00Z" });
     const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
@@ -1495,6 +2329,254 @@ describe("client coordinator", () => {
       key: "2026-07",
       availability: "stale",
     });
+  });
+
+  it("does not call yesterday empty after its only timer ends without a stop entry", async () => {
+    let clock = new Date("2026-08-27T12:00:00Z");
+    const startedToday = entry({ id: "y-known", start: "2026-08-27T06:00:00Z" });
+    // Edited elsewhere to have started yesterday, learned only by a current read.
+    const movedToYesterday = { ...startedToday, start: "2026-08-26T20:00:00Z" };
+    const completed = {
+      ...movedToYesterday,
+      stop: "2026-08-27T12:00:00Z",
+      durationSeconds: 57_600,
+    };
+    let current: RichTogglEntry | null = startedToday;
+    let monthRows: RichTogglEntry[] = [startedToday];
+    const instance = coordinator(
+      api({
+        fetchToday: vi.fn(async () =>
+          success(monthRows.filter((row) => row.start >= "2026-08-26T21")),
+        ),
+        fetchMonth: vi.fn(async () => success(monthRows)),
+        fetchCurrent: vi.fn(async () => success(current)),
+        stopTimeEntry: vi.fn(async () => failure({ status: 409 })),
+      }),
+      { initialCurrent: startedToday, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    current = movedToYesterday;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      currentContributes: true,
+      entries: [{ id: "y-known", stop: null }],
+    });
+
+    current = null;
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+    expect(instance.snapshot().yesterday).toMatchObject({ daySynchronized: false });
+    expect(drawerView(instance.snapshot()).yesterday.confirmedEmpty).toBe(false);
+
+    // The next list read returns the completed row.
+    clock = new Date("2026-08-27T13:00:00Z");
+    monthRows = [completed];
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      daySynchronized: true,
+      completedSeconds: 57_600,
+      entries: [{ id: "y-known", stop: "2026-08-27T12:00:00Z" }],
+    });
+  });
+
+  it("remembers a timer that ended without a stop entry across a 25-hour yesterday", async () => {
+    // Athens repeats an hour on 2026-10-25, so that day lasts 25 hours.
+    let clock = new Date("2026-10-26T10:00:00Z");
+    const first = entry({ id: "y-first", start: "2026-10-24T21:10:00Z" });
+    const second = entry({ id: "t-second", start: "2026-10-26T20:00:00Z" });
+    let current: RichTogglEntry | null = null;
+    const instance = new ClientCoordinator({
+      api: api({
+        fetchToday: vi.fn(async () => success([])),
+        fetchMonth: vi.fn(async () => success([])),
+        fetchCurrent: vi.fn(async () => success(current)),
+        stopTimeEntry: vi.fn(async () => failure({ status: 409 })),
+      }),
+      timezone: "Europe/Athens",
+      weekStart: 0,
+      quotaGate: { record: vi.fn() },
+      requestScheduler: immediateScheduler(),
+      now: () => clock,
+      initialState: setConnection(createState("2026-10-26"), "connected"),
+    });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    // The first timer is learned only by a current read, so no cache holds it.
+    current = first;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    current = null;
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+
+    // 48 hours and 20 minutes after the first timer started, still yesterday
+    // by the local calendar, a second timer ends without a stop entry.
+    clock = new Date("2026-10-26T21:30:00Z");
+    current = second;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    current = null;
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-10-25",
+      daySynchronized: false,
+    });
+  });
+
+  it("confirms an empty yesterday once a timer that ended without a stop entry is deleted", async () => {
+    const running = entry({ id: "y-deleted", start: "2026-08-26T20:00:00Z" });
+    let current: RichTogglEntry | null = null;
+    const instance = coordinator(
+      api({
+        fetchMonth: vi.fn(async () => success([])),
+        fetchCurrent: vi.fn(async () => success(current)),
+        stopTimeEntry: vi.fn(async () => failure({ status: 409 })),
+      }),
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    current = running;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    current = null;
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+    expect(instance.snapshot().yesterday?.daySynchronized).toBe(false);
+
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      daySynchronized: true,
+      entryCount: 0,
+    });
+  });
+
+  it("confirms an empty yesterday when its running timer is deleted while current", async () => {
+    const running = entry({ id: "y-deleted-live", start: "2026-08-26T20:00:00Z" });
+    let current: RichTogglEntry | null = null;
+    const instance = coordinator(
+      api({
+        fetchMonth: vi.fn(async () => success([])),
+        fetchCurrent: vi.fn(async () => success(current)),
+      }),
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    current = running;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    expect(instance.snapshot().current?.id).toBe("y-deleted-live");
+
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().current).toBeNull();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      daySynchronized: true,
+      entryCount: 0,
+    });
+  });
+
+  it("confirms an empty yesterday on the 1st when history's only running row is deleted", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const running = entry({ id: "oct-31-running", start: "2026-10-31T20:00:00Z" });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [running] : []),
+    );
+    const instance = coordinator(
+      api({ fetchMonth, fetchCurrent: vi.fn(async () => success(running)) }),
+      { initialCurrent: running, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-10-31",
+      entries: [{ id: "oct-31-running", stop: null }],
+    });
+
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      daySynchronized: true,
+      entryCount: 0,
+    });
+    expect(drawerView(instance.snapshot()).yesterday.confirmedEmpty).toBe(true);
+  });
+
+  it("confirms an empty yesterday on the 1st when the relay reports idle before the deletion", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const running = entry({ id: "1031", start: "2026-10-31T20:00:00Z" });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [running] : []),
+    );
+    const instance = coordinator(
+      api({ fetchMonth, fetchCurrent: vi.fn(async () => success(running)) }),
+      { initialCurrent: running, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+
+    instance.applyRelay({
+      version: 1,
+      type: "snapshot",
+      snapshot: {
+        status: "idle",
+        updatedAt: "2026-11-01T10:00:00Z",
+        eventId: "20",
+        eventCreatedAt: "2026-11-01T10:00:00Z",
+      },
+    });
+    expect(instance.snapshot().yesterday?.daySynchronized).toBe(false);
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().history?.[0]).toMatchObject({ availability: "ready" });
+    expect(drawerView(instance.snapshot()).yesterday.confirmedEmpty).toBe(true);
+  });
+
+  it("keeps history stale for an unrelated edit when an ended timer is then deleted", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const running = entry({ id: "1032", start: "2026-10-31T20:00:00Z" });
+    const other = entry({
+      id: "1033",
+      start: "2026-10-30T08:00:00Z",
+      stop: "2026-10-30T09:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [running, other] : []),
+    );
+    const instance = coordinator(
+      api({ fetchMonth, fetchCurrent: vi.fn(async () => success(running)) }),
+      { initialCurrent: running, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+
+    instance.applyRelay({
+      version: 1,
+      type: "snapshot",
+      snapshot: {
+        status: "idle",
+        updatedAt: "2026-11-01T10:00:00Z",
+        eventId: "21",
+        eventCreatedAt: "2026-11-01T10:00:00Z",
+      },
+    });
+    instance.applyRelay(
+      changed({ ...other, stop: "2026-10-30T10:00:00Z", durationSeconds: 7_200 }),
+    );
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().history?.[0]).toMatchObject({ availability: "stale" });
   });
 
   it("marks last month stale when a refresh finds its running timer gone", async () => {

@@ -50,6 +50,29 @@ describe("runtime state file", () => {
     expect((await stat(join(path, ".."))).mode & 0o777).toBe(0o700);
   });
 
+  it("round-trips yesterday's running total and reads older state without it", async () => {
+    const path = await temporaryStatePath();
+    await publishRuntimeState(
+      path,
+      rendererState({ yesterdayTrackedSeconds: 9_000, runningContributesToYesterday: true }),
+    );
+    expect(await readRuntimeState(path)).toMatchObject({
+      yesterdayTrackedSeconds: 9_000,
+      runningContributesToYesterday: true,
+    });
+
+    const {
+      yesterdayTrackedSeconds: _seconds,
+      runningContributesToYesterday: _flag,
+      ...older
+    } = rendererState();
+    await writeFile(path, JSON.stringify(older), { encoding: "utf8", mode: 0o600 });
+    expect(await readRuntimeState(path)).toMatchObject({
+      yesterdayTrackedSeconds: 0,
+      runningContributesToYesterday: false,
+    });
+  });
+
   it("returns null for missing, invalid, oversized, and symlinked state", async () => {
     const path = await temporaryStatePath();
     expect(await readRuntimeState(path)).toBeNull();

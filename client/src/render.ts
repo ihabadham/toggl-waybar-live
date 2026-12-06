@@ -109,6 +109,14 @@ function todayAt(state: RendererState, now: string): number {
   );
 }
 
+// Toggl counts an entry toward the day it started, so a timer running past
+// midnight keeps adding to yesterday until it stops.
+function yesterdayAt(state: RendererState, now: string): number | null {
+  return state.runningContributesToYesterday
+    ? (state.yesterdayTrackedSeconds ?? 0) + elapsedSince(state.generatedAt, now)
+    : null;
+}
+
 function relayStatus(state: RendererState, now: string): string {
   const synchronized = state.lastSynchronizedAt
     ? ` · full sync ${formatRelativeAge(state.lastSynchronizedAt, now)}`
@@ -139,11 +147,16 @@ function tooltip(state: RendererState, now: string): string {
     const title = escapeMarkup(state.description || state.projectName || "Running");
     const active = formatDuration(elapsedSince(state.entryStart, now));
     const project = escapeMarkup(state.projectName || "Unassigned");
+    const yesterday = yesterdayAt(state, now);
+    const totals =
+      yesterday === null
+        ? detail("Today", today)
+        : `${detail("Yesterday", formatDuration(yesterday))}\n${detail("Today", today)}`;
     return [
       `<b>${title}</b>`,
       `${colored("● TRACKING", "#C98CAF")}                 ${colored(`<b>${active}</b>`, "#D5A59B")}`,
       divider,
-      `<tt>${detail("Project", project)}\n${detail("Started", formatStartTime(state.entryStart, now))}\n${detail("Today", today)}</tt>`,
+      `<tt>${detail("Project", project)}\n${detail("Started", formatStartTime(state.entryStart, now))}\n${totals}</tt>`,
       divider,
       relayStatus(state, now),
       ...(pending === null ? [] : [pending]),
@@ -206,12 +219,16 @@ export function renderWaybar(
 
   const label = truncate(state.label || "Running", options.labelMaxChars);
   const active = formatDuration(elapsedSince(state.entryStart, now));
-  const compactToday = formatCompactDuration(todayAt(state, now));
+  const yesterday = yesterdayAt(state, now);
+  const total =
+    yesterday === null
+      ? `· Σ${formatCompactDuration(todayAt(state, now))}`
+      : `· yday Σ${formatCompactDuration(yesterday)}`;
   return {
     text:
       state.connection === "stale"
-        ? `${colored(`⚠ ${escapeMarkup(label)}`, "#D6A84F")} ${timerSegment(active, "#D6A84F", "#2B2718")}${colored(`· Σ${compactToday}`, "#D6A84F")}`
-        : `${runningText(label, active, now)}${colored(`· Σ${compactToday}`, "#A99D88")}`,
+        ? `${colored(`⚠ ${escapeMarkup(label)}`, "#D6A84F")} ${timerSegment(active, "#D6A84F", "#2B2718")}${colored(total, "#D6A84F")}`
+        : `${runningText(label, active, now)}${colored(total, "#A99D88")}`,
     tooltip: tooltip(state, now),
     class: ["running", state.connection, ...pendingClass],
   };

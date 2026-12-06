@@ -44,6 +44,8 @@ export interface RendererState {
   entryStart: string | null;
   todayTrackedSeconds: number;
   runningContributesToToday: boolean;
+  yesterdayTrackedSeconds?: number;
+  runningContributesToYesterday?: boolean;
   generatedAt: string;
   lastSynchronizedAt: string | null;
   pending?: "stopping" | "resuming" | null;
@@ -89,9 +91,28 @@ export function advanceDay(state: ClientState, window: DayWindow): ClientState {
   return rotateDay(state, window);
 }
 
+interface KnownDetails {
+  projectId: string | null;
+  projectColor: ProjectColor | null;
+  projectName: string | null;
+  taskName: string | null;
+}
+
+// Relay updates carry only the project ID. Details read earlier stay valid only
+// while the entry keeps its project; after a move they belong to the old one.
+function sameProject<T extends KnownDetails>(
+  known: T | null | undefined,
+  projectId: string | null,
+): T | null {
+  return known != null && known.projectId === projectId ? known : null;
+}
+
 function currentFromSnapshot(snapshot: RunningSnapshot, state: ClientState): CurrentEntry {
-  const known = state.entries.get(snapshot.entryId);
-  const previous = state.current?.id === snapshot.entryId ? state.current : null;
+  const known = sameProject(state.entries.get(snapshot.entryId), snapshot.projectId);
+  const previous = sameProject(
+    state.current?.id === snapshot.entryId ? state.current : null,
+    snapshot.projectId,
+  );
   return {
     id: snapshot.entryId,
     workspaceId: snapshot.workspaceId,
@@ -142,12 +163,13 @@ export function applyRelayMessage(
 
   const entry = message.change.entry;
   const known = state.entries.get(entry.id);
+  const knownDetails = sameProject(known, entry.projectId);
   const mergedEntry: ClientEntry = {
     ...known,
     ...entry,
-    projectColor: known?.projectColor ?? null,
-    projectName: entry.projectName ?? known?.projectName ?? null,
-    taskName: known?.taskName ?? null,
+    projectColor: knownDetails?.projectColor ?? null,
+    projectName: entry.projectName ?? knownDetails?.projectName ?? null,
+    taskName: knownDetails?.taskName ?? null,
   };
   if (instantBelongsToDay(entry.start, window)) {
     entries.set(entry.id, mergedEntry);
@@ -156,6 +178,7 @@ export function applyRelayMessage(
   }
 
   const entryStopped = entry.stop !== null;
+  const currentDetails = sameProject(state.current, entry.projectId);
   const current =
     state.current?.id === entry.id && entryStopped
       ? null
@@ -164,11 +187,11 @@ export function applyRelayMessage(
             id: entry.id,
             workspaceId: entry.workspaceId,
             projectId: entry.projectId,
-            projectColor: state.current.projectColor,
-            projectName: entry.projectName ?? state.current.projectName,
+            projectColor: currentDetails?.projectColor ?? null,
+            projectName: entry.projectName ?? currentDetails?.projectName ?? null,
             description: entry.description,
             start: entry.start,
-            taskName: state.current.taskName,
+            taskName: currentDetails?.taskName ?? null,
           }
         : state.current;
   return {
@@ -341,7 +364,18 @@ export function completedSeconds(entries: ReadonlyMap<string, NormalizedEntry>):
   return total;
 }
 
-export function toRendererState(state: ClientState, generatedAt: string): RendererState {
+export const maximumRuntimeStateBytes = 64 * 1_024;
+
+// Whether a renderer can read this state back; the reader rejects larger files.
+export function fitsRuntimeState(state: RendererState): boolean {
+  return Buffer.byteLength(JSON.stringify(state), "utf8") <= maximumRuntimeStateBytes;
+}
+
+export function toRendererState(
+  state: ClientState,
+  generatedAt: string,
+  yesterdayCompletedSeconds: number | null = null,
+): RendererState {
   const current = state.current;
   const runningContributesToToday = current !== null && state.currentContributesToToday;
   const runningSeconds =
@@ -359,6 +393,16 @@ export function toRendererState(state: ClientState, generatedAt: string): Render
     entryStart: current?.start ?? null,
     todayTrackedSeconds: completedSeconds(state.entries) + runningSeconds,
     runningContributesToToday,
+    // Written only while they apply, so a state without them is byte for byte
+    // what older daemons wrote and fits the reader's limit the same way.
+    ...(current !== null && yesterdayCompletedSeconds !== null
+      ? {
+          yesterdayTrackedSeconds:
+            yesterdayCompletedSeconds +
+            Math.max(0, (Date.parse(generatedAt) - Date.parse(current.start)) / 1_000),
+          runningContributesToYesterday: true,
+        }
+      : {}),
     generatedAt,
     lastSynchronizedAt: state.lastSynchronizedAt,
     pending: state.pending,

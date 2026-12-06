@@ -1,15 +1,18 @@
-import type { RelayMessage } from "@toggl-waybar-live/shared";
+import type { NormalizedEntry, RelayMessage } from "@toggl-waybar-live/shared";
 
-import type {
-  CommandResult,
-  ControlErrorCode,
-  ControlRequest,
-  ControlSnapshot,
+import {
+  type CommandResult,
+  type ControlErrorCode,
+  type ControlRequest,
+  type ControlSnapshot,
+  type ControlYesterdayProjection,
+  controlFrameBytes,
 } from "./control-protocol.js";
 import {
   boundedControlSnapshot,
   type ControlSnapshotBase,
   chronologicalTodayEntries,
+  maximumProjectedControlSnapshotBytes,
 } from "./control-snapshot.js";
 import { type DayWindow, dayWindowAt } from "./day-window.js";
 import { dailyAverage, MonthHistory } from "./month-history.js";
@@ -38,6 +41,8 @@ import {
   type ResumePreset,
   upsertPresets,
 } from "./presets.js";
+import type { ProjectColor } from "./project-color.js";
+import { fetchedDetails, type ProjectDetails, projectDetailsFrom } from "./project-details.js";
 import type { QuotaGate } from "./quota-gate.js";
 import {
   advanceDay as advanceClientDay,
@@ -47,8 +52,10 @@ import {
   applyRichCreateResult,
   applyRichStopResult,
   type ClientState,
+  type CurrentEntry,
   completedSeconds,
   createState,
+  fitsRuntimeState,
   type RendererState,
   replaceReconciledEntries,
   setConnection,
@@ -57,6 +64,13 @@ import {
 } from "./state.js";
 import type { ApiResult, RichTogglEntry, TogglApi } from "./toggl-api.js";
 import type { CoordinatorRequestScheduler } from "./toggl-request-scheduler.js";
+import {
+  type EndedWithoutStop,
+  unavailableYesterdaySource,
+  type YesterdaySource,
+  yesterdayProjection,
+  yesterdayWindowAt,
+} from "./yesterday.js";
 
 const toggleSuppressionMilliseconds = 800;
 const monthRefreshIntervalMilliseconds = 60 * 60 * 1_000;
@@ -171,6 +185,35 @@ function changeEndsEntry(message: RelayChangeMessage, entryId: string): boolean 
   );
 }
 
+// What a packed frame lists, by kind: Yesterday's summary, its running row,
+// Today's rows and Yesterday's completed rows.
+function listedContent(snapshot: ControlSnapshot): number[] {
+  const rows = snapshot.yesterday?.entries ?? [];
+  return [
+    snapshot.yesterday === undefined ? 0 : 1,
+    rows.filter((row) => row.stop === null).length,
+    snapshot.todayEntries.length,
+    rows.filter((row) => row.stop !== null).length,
+  ];
+}
+
+// Whether the first frame lists at least as much of every kind as the second.
+function listsAllOf(first: ControlSnapshot, second: ControlSnapshot): boolean {
+  const listed = listedContent(first);
+  return listedContent(second).every((count, index) => (listed[index] ?? 0) >= count);
+}
+
+// Leaves every entry with only the project details it carries itself.
+const ownDetailsOnly: ProjectDetails = {
+  color: (_projectId, known) => known,
+  name: (_projectId, known) => known,
+};
+
+interface CurrentDetails {
+  projectColor: ProjectColor | null;
+  projectName: string | null;
+}
+
 export class ClientCoordinator {
   private ambiguousCreateUnresolved = false;
   private authoritativeIdle = false;
@@ -182,6 +225,11 @@ export class ClientCoordinator {
   private lastToggleArrival: number | null = null;
   private monthRefreshRequested = true;
   private confirmedStopId: string | null = null;
+  // Timers that ended without a confirmed stop entry, so Yesterday does not
+  // claim a complete day before a read returns their final rows.
+  private endedWithoutStop: EndedWithoutStop[] = [];
+  // Recently deleted entries leave no final row to wait for.
+  private deletedEntryIds = new Set<string>();
   private monthRevision = 0;
   private monthState: MonthState;
   private readonly history: MonthHistory;
@@ -221,20 +269,43 @@ export class ClientCoordinator {
   }
 
   snapshot(): ControlSnapshot {
-    return this.snapshotAt(this.timestamp());
+    return this.viewAt(this.timestamp()).snapshot;
   }
 
-  private snapshotAt(generatedAt: string): ControlSnapshot {
-    const current = this.state.current;
+  // Today and Yesterday must agree on the day boundary. A snapshot taken after
+  // midnight but before the daemon advances its day uses the new day for both.
+  private stateAt(generatedAt: string): ClientState {
+    return advanceClientDay(this.state, this.window(new Date(generatedAt)));
+  }
+
+  // The renderer reads Yesterday from the unpacked projection, so trimming
+  // the control frame to its size limit never changes Waybar's total.
+  private viewAt(generatedAt: string): {
+    snapshot: ControlSnapshot;
+    yesterday: ControlYesterdayProjection;
+    details: CurrentDetails | null;
+  } {
+    const state = this.stateAt(generatedAt);
+    const current = this.withOwnCachedDetails(state.current);
     const monthWindow = this.periodWindow(generatedAt);
+    const yesterday = this.yesterdayAt(generatedAt, monthWindow, true);
+    const projects = this.projectDetails();
+    // Each output applies its own size limit to these details, so Waybar is
+    // not limited by what the drawer frame had room for.
+    const details: CurrentDetails | null =
+      current === null
+        ? null
+        : {
+            projectColor: projects.color(current.projectId, current.projectColor),
+            projectName: projects.name(current.projectId, current.projectName),
+          };
     const base: ControlSnapshotBase = {
       version: 1,
       type: "snapshot",
-      status:
-        this.state.connection === "offline" ? "offline" : current === null ? "idle" : "running",
-      connection: this.state.connection,
+      status: state.connection === "offline" ? "offline" : current === null ? "idle" : "running",
+      connection: state.connection,
       confidence: this.confidence,
-      pending: this.state.pending,
+      pending: state.pending,
       current:
         current === null
           ? null
@@ -243,15 +314,16 @@ export class ClientCoordinator {
               workspaceId: current.workspaceId,
               description: current.description,
               projectId: current.projectId,
-              projectColor: current.projectColor,
-              projectName: current.projectName,
+              projectColor: details?.projectColor ?? null,
+              projectName: details?.projectName ?? null,
               start: current.start,
               taskName: current.taskName,
             },
       timezone: this.options.timezone,
-      completedTodaySeconds: completedSeconds(this.state.entries),
-      currentContributesToToday: this.state.currentContributesToToday,
+      completedTodaySeconds: completedSeconds(state.entries),
+      currentContributesToToday: state.currentContributesToToday,
       history: this.history.snapshot(),
+      yesterday,
       month: {
         ...this.periodAverage((start) => instantBelongsToMonth(start, monthWindow)),
         availability: this.monthState.availability,
@@ -275,14 +347,90 @@ export class ClientCoordinator {
       },
       presets: [...this.presets],
       generatedAt,
-      lastSynchronizedAt: this.state.lastSynchronizedAt,
+      lastSynchronizedAt: state.lastSynchronizedAt,
       error: this.error,
     };
-    return boundedControlSnapshot(base, chronologicalTodayEntries(this.state));
+    // Today's running row shows the same details as the current activity.
+    const todayEntries = chronologicalTodayEntries(
+      state.current === null || details === null
+        ? state
+        : { ...state, current: { ...state.current, ...details } },
+    );
+    let snapshot = boundedControlSnapshot(base, todayEntries);
+    // Details filled in from caches are optional. The frame is also packed
+    // with only the details entries carry themselves, and the enriched frame
+    // is kept only when it fits and lists everything the plain one lists.
+    const stored = state.current;
+    const plainCurrent =
+      base.current === null || stored === null
+        ? base.current
+        : {
+            ...base.current,
+            projectColor: stored.projectColor,
+            projectName: stored.projectName,
+          };
+    const plainYesterday = this.yesterdayAt(generatedAt, monthWindow, false);
+    if (
+      JSON.stringify(plainCurrent) !== JSON.stringify(base.current) ||
+      JSON.stringify(plainYesterday.entries) !== JSON.stringify(yesterday.entries)
+    ) {
+      const plain = boundedControlSnapshot(
+        { ...base, current: plainCurrent, yesterday: plainYesterday },
+        chronologicalTodayEntries(state),
+      );
+      if (
+        controlFrameBytes(snapshot) > maximumProjectedControlSnapshotBytes ||
+        !listsAllOf(snapshot, plain)
+      ) {
+        snapshot = plain;
+      }
+    }
+    return { snapshot, yesterday, details };
   }
 
   rendererState(): RendererState {
-    return toRendererState(this.state, this.timestamp());
+    const generatedAt = this.timestamp();
+    return this.rendererStateFrom(this.viewAt(generatedAt), generatedAt);
+  }
+
+  // Waybar shows the running timer's project and, while a timer started
+  // yesterday keeps running, yesterday's total in place of today's.
+  private rendererStateFrom(
+    {
+      details,
+      yesterday,
+    }: { details: CurrentDetails | null; yesterday: ControlYesterdayProjection },
+    generatedAt: string,
+  ): RendererState {
+    const viewed = this.stateAt(generatedAt);
+    const current = viewed.current;
+    const state =
+      current === null || details === null
+        ? viewed
+        : {
+            ...viewed,
+            current: {
+              ...current,
+              ...details,
+            },
+          };
+    // A capped day's total is not shown, so Waybar keeps today's total.
+    const yesterdaySeconds =
+      yesterday.currentContributes && yesterday.availability !== "unavailable" && !yesterday.partial
+        ? yesterday.completedSeconds
+        : null;
+    // Waybar's file must stay readable. Cached project details go first, as
+    // Yesterday's total matters more; if even that does not fit, Waybar gets
+    // exactly what older daemons wrote: stored details and today's total.
+    const candidates = [
+      () => toRendererState(state, generatedAt, yesterdaySeconds),
+      () => toRendererState(viewed, generatedAt, yesterdaySeconds),
+    ];
+    for (const candidate of candidates) {
+      const renderer = candidate();
+      if (fitsRuntimeState(renderer)) return renderer;
+    }
+    return toRendererState(this.state, generatedAt, null);
   }
 
   subscribe(subscriber: Subscriber): () => void {
@@ -357,6 +505,13 @@ export class ClientCoordinator {
 
   applyRelay(message: RelayMessage): void {
     this.history.applyRelay(message);
+    // A deleted timer has no final row to wait for.
+    if (message.type === "entry.changed" && message.change.action === "deleted") {
+      const deletedId = message.change.entry.id;
+      this.endedWithoutStop = this.endedWithoutStop.filter((timer) => timer.id !== deletedId);
+      if (this.deletedEntryIds.size >= 100) this.deletedEntryIds.clear();
+      this.deletedEntryIds.add(deletedId);
+    }
     const window = this.window(this.now());
     if (message.type === "snapshot") {
       const cursor = relayCursor(message);
@@ -566,7 +721,8 @@ export class ClientCoordinator {
       this.monthState,
       month.data,
       monthWindow,
-      this.timestamp(),
+      // The read's start, not its return, bounds what it can have seen.
+      new Date(this.lastMonthAttemptAt ?? this.now().getTime()).toISOString(),
       month.data.length >= 1_000,
     );
     if (current.data !== null) {
@@ -580,6 +736,80 @@ export class ClientCoordinator {
 
   refreshHistory(): Promise<void> {
     return this.history.refresh();
+  }
+
+  private yesterdayAt(generatedAt: string, periodWindow: PeriodWindow, enrich: boolean) {
+    const window = yesterdayWindowAt(generatedAt, this.options.timezone);
+    // On a month's first day yesterday can sit in both caches when the week
+    // started last month; use whichever has synchronized.
+    const sources: YesterdaySource[] = [];
+    if (Date.parse(window.start) >= Date.parse(periodWindow.start)) {
+      sources.push({
+        availability: this.monthState.availability,
+        partial: this.monthState.partial,
+        synchronizedAt: this.monthState.synchronizedAt,
+        entries: [...this.monthState.entries.values()],
+      });
+    }
+    const history = this.history.sourceContaining(window.start);
+    if (history !== null) sources.push(history);
+    // Prefer complete over capped, then the most recent read, since either
+    // cache can hold the newer edit regardless of how each ages.
+    const rank = (candidate: YesterdaySource) => (candidate.partial ? 0 : 1);
+    // A cache last synchronized before yesterday began never covered it.
+    const source =
+      sources
+        .filter(
+          (candidate) =>
+            candidate.availability !== "unavailable" &&
+            candidate.synchronizedAt !== null &&
+            Date.parse(candidate.synchronizedAt) >= Date.parse(window.start),
+        )
+        .sort(
+          (left, right) =>
+            rank(right) - rank(left) ||
+            Date.parse(right.synchronizedAt ?? "") - Date.parse(left.synchronizedAt ?? "") ||
+            0,
+        )[0] ?? unavailableYesterdaySource;
+    return yesterdayProjection(
+      window,
+      source,
+      enrich ? this.withOwnCachedDetails(this.state.current) : this.state.current,
+      enrich ? this.projectDetails(source.entries) : ownDetailsOnly,
+      this.endedWithoutStop,
+    );
+  }
+
+  // A cached row for the running entry itself, in the same project, is the
+  // best source for details the running-timer record omits; other entries of
+  // the project are consulted only after it, as they may predate a rename.
+  private withOwnCachedDetails<T extends CurrentEntry>(current: T | null): T | null {
+    if (current === null || (current.projectName !== null && current.projectColor !== null)) {
+      return current;
+    }
+    const rows = [
+      this.state.entries.get(current.id),
+      this.monthState.entries.get(current.id),
+      ...this.history.entries(),
+    ].filter(
+      (row): row is NormalizedEntry =>
+        row !== undefined && row.id === current.id && row.projectId === current.projectId,
+    );
+    let { projectName, projectColor } = current;
+    for (const row of rows) {
+      projectName ??= row.projectName;
+      projectColor ??= fetchedDetails(row).projectColor;
+    }
+    return { ...current, projectName, projectColor };
+  }
+
+  private projectDetails(extra: Iterable<NormalizedEntry> = []): ProjectDetails {
+    return projectDetailsFrom([
+      this.state.entries.values(),
+      this.monthState.entries.values(),
+      this.history.entries(),
+      extra,
+    ]);
   }
 
   private periodAverage(includes: (start: string) => boolean) {
@@ -860,7 +1090,20 @@ export class ClientCoordinator {
     // month that cached it running needs its next read.
     const endedId = this.state.current?.id;
     if (endedId !== undefined && nextState.current?.id !== endedId) {
-      if (this.confirmedStopId !== endedId) this.history.markEntryChanged(endedId);
+      if (this.confirmedStopId !== endedId) {
+        this.history.markEntryChanged(endedId);
+        const ended = this.state.current;
+        if (ended !== null && !this.deletedEntryIds.has(ended.id)) {
+          // Only timers that started yesterday or later can still matter.
+          const since = Date.parse(
+            yesterdayWindowAt(this.timestamp(), this.options.timezone).start,
+          );
+          this.endedWithoutStop = [
+            ...this.endedWithoutStop.filter((timer) => Date.parse(timer.start) >= since),
+            { id: ended.id, start: ended.start, endedAt: this.timestamp() },
+          ];
+        }
+      }
       this.confirmedStopId = null;
     }
     this.state = nextState;
@@ -871,8 +1114,9 @@ export class ClientCoordinator {
       this.error = updates.error;
     }
     const generatedAt = this.timestamp();
-    const snapshot = this.snapshotAt(generatedAt);
-    const renderer = toRendererState(this.state, generatedAt);
+    const view = this.viewAt(generatedAt);
+    const snapshot = view.snapshot;
+    const renderer = this.rendererStateFrom(view, generatedAt);
     try {
       this.options.publish?.(snapshot, renderer);
     } catch (error) {

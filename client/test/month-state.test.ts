@@ -137,3 +137,27 @@ describe("current month state", () => {
     expect(completedMonthSeconds(state, boundary)).toBe(1_800);
   });
 });
+
+describe("fetched details", () => {
+  it("keeps a running entry's project name and color, but not a cleared task, when the current endpoint omits them", () => {
+    const listed = {
+      ...entry({ stop: null, durationSeconds: null }),
+      projectColor: "#e36a00",
+      taskName: "Other Dev Tasks",
+    } as NormalizedEntry;
+    const fromCurrent = entry({ stop: null, durationSeconds: null, projectName: null });
+    const state = applyMonthEntry(
+      applyMonthEntry(createMonthState(august), listed, august),
+      fromCurrent,
+      august,
+    );
+    expect(state.entries.get("101")).toMatchObject({
+      projectName: "Internal",
+      projectColor: "#e36a00",
+    });
+    expect(state.entries.get("101")).not.toHaveProperty("taskName");
+
+    const moved = applyMonthEntry(state, entry({ projectId: "999", projectName: null }), august);
+    expect(moved.entries.get("101")).not.toHaveProperty("projectColor");
+  });
+});

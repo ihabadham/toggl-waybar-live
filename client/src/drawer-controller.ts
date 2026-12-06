@@ -259,7 +259,12 @@ export async function runDrawerController(
     }
 
     try {
-      const reset = await eww("update", "today_expanded=false", "month_history_expanded=false");
+      const reset = await eww(
+        "update",
+        "today_expanded=false",
+        "yesterday_expanded=false",
+        "month_history_expanded=false",
+      );
       if (reset.exitCode !== 0) {
         writeError(`Unable to reset the Today disclosure: ${failureMessage("eww", reset)}\n`);
         return 1;

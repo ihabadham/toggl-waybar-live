@@ -102,6 +102,16 @@ systemctl --user restart toggl-waybar-live.service
 systemctl --user restart toggl-waybar-drawer.service  # if installed
 ```
 
+Then restart Waybar itself, the way your session starts it: for example
+`systemctl --user restart waybar.service` when it runs as a user service, or
+your compositor's command that relaunches its bars. Waybar keeps each renderer
+process running across a daemon restart and across its own `SIGUSR2` reload,
+and an older renderer cannot read a newer daemon's runtime fields: while a
+timer started yesterday is running, it would show the bar as offline.
+The drawer service restart above replaces the drawer's watch process.
+Restart any other `toggl-waybar watch` you run yourself too: an older watch
+rejects a newer daemon's snapshot fields and keeps reconnecting without data.
+
 Neither installer enables, starts, or restarts a service. The installed
 launchers refer to stable XDG copies and pin Node's executable path; the drawer
 unit likewise pins Eww's executable path. Switching or deleting source
@@ -215,7 +225,7 @@ replace the current timer's error state.
 To inspect aggregates without entry descriptions, read the drawer projection:
 
 ```sh
-~/.local/bin/toggl-waybar watch | jq -c '{history, weekAverage, monthAverage}'
+~/.local/bin/toggl-waybar watch | jq -c '{history, weekAverage, monthAverage, yesterday: (.yesterday | {value, entryCountLabel})}'
 ```
 
 Daily averages exclude running entries. Partial lists suppress averages; a

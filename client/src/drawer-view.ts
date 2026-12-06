@@ -4,6 +4,7 @@ import type {
   ControlSnapshot,
   ControlTodayEntry,
   ControlWeekProjection,
+  ControlYesterdayProjection,
 } from "./control-protocol.js";
 import { projectColor as validatedProjectColor } from "./project-color.js";
 
@@ -45,6 +46,14 @@ export interface DrawerHistoryMonth extends DrawerPeriod {
   days: string;
 }
 
+export interface DrawerYesterday extends DrawerPeriod {
+  // True only for a complete, synchronized day with no entries.
+  confirmedEmpty: boolean;
+  entryCountLabel: string;
+  entries: DrawerTodayRow[];
+  entriesOmittedLabel: string;
+}
+
 export interface DrawerView {
   monthAverage: string;
   weekAverage: string;
@@ -64,6 +73,7 @@ export interface DrawerView {
   todayEntryCount: number;
   todayEntryCountLabel: string;
   week: DrawerPeriod;
+  yesterday: DrawerYesterday;
   version: 1;
 }
 
@@ -138,7 +148,7 @@ function completedDuration(entry: ControlTodayEntry): number {
 }
 
 function periodView(
-  period: ControlMonthProjection | ControlWeekProjection | undefined,
+  period: ControlMonthProjection | ControlWeekProjection | ControlYesterdayProjection | undefined,
   currentElapsed: number,
 ): DrawerPeriod {
   if (period === undefined || period.availability === "unavailable") {
@@ -188,11 +198,68 @@ function historyView(history: ControlMonthProjection[]): DrawerHistoryMonth[] {
   }));
 }
 
-function omittedEntriesLabel(count: number): string {
+function omittedEntriesLabel(count: number, which = "earlier"): string {
   if (count === 0) {
     return "";
   }
-  return `${count} earlier ${count === 1 ? "entry" : "entries"} not shown`;
+  return `${count} ${which} ${count === 1 ? "entry" : "entries"} not shown`;
+}
+
+function entryCountLabel(count: number): string {
+  return `${count} ${count === 1 ? "entry" : "entries"}`;
+}
+
+function timelineRow(
+  entry: ControlTodayEntry,
+  currentElapsed: number,
+  timeFormatter: Intl.DateTimeFormat,
+): DrawerTodayRow {
+  const running = entry.stop === null;
+  const duration = running ? currentElapsed : completedDuration(entry);
+  const stop = entry.stop === null ? "Now" : timeFormatter.format(new Date(entry.stop));
+  return {
+    id: entry.id,
+    label: displayLabel(entry.description, entry.projectName, entry.taskName),
+    ...drawerContext(entry.projectId, entry.projectName, entry.taskName, entry.projectColor),
+    range: `${timeFormatter.format(new Date(entry.start))} – ${stop}`,
+    duration: formatDuration(duration),
+    running,
+  };
+}
+
+function yesterdayView(
+  yesterday: ControlYesterdayProjection | undefined,
+  currentElapsed: number,
+  timeFormatter: Intl.DateTimeFormat,
+): DrawerYesterday {
+  if (yesterday === undefined || yesterday.availability === "unavailable") {
+    return {
+      ...periodView(undefined, 0),
+      confirmedEmpty: false,
+      entryCountLabel: "Waiting for sync",
+      entries: (yesterday?.entries ?? []).map((entry) =>
+        timelineRow(entry, currentElapsed, timeFormatter),
+      ),
+      // A running row left out for size is still acknowledged.
+      entriesOmittedLabel: omittedEntriesLabel(yesterday?.entriesOmitted ?? 0, "more"),
+    };
+  }
+  const period = periodView(yesterday, currentElapsed);
+  return {
+    ...period,
+    // A capped list can carry relay edits that make any bound unreliable, so a
+    // capped day shows no total, only its partial cue.
+    value: yesterday.partial ? "—" : period.value,
+    // Only a read taken after the day ended can show it had no entries.
+    confirmedEmpty:
+      yesterday.entryCount === 0 &&
+      !yesterday.partial &&
+      yesterday.availability === "ready" &&
+      yesterday.daySynchronized === true,
+    entryCountLabel: entryCountLabel(yesterday.entryCount),
+    entries: yesterday.entries.map((entry) => timelineRow(entry, currentElapsed, timeFormatter)),
+    entriesOmittedLabel: omittedEntriesLabel(yesterday.entriesOmitted, "more"),
+  };
 }
 
 export function drawerView(snapshot: ControlSnapshot, now = new Date().toISOString()): DrawerView {
@@ -205,19 +272,9 @@ export function drawerView(snapshot: ControlSnapshot, now = new Date().toISOStri
     minute: "2-digit",
     hourCycle: "h23",
   });
-  const todayEntries = snapshot.todayEntries.map((entry): DrawerTodayRow => {
-    const running = entry.stop === null;
-    const duration = running ? currentElapsed : completedDuration(entry);
-    const stop = entry.stop === null ? "Now" : timeFormatter.format(new Date(entry.stop));
-    return {
-      id: entry.id,
-      label: displayLabel(entry.description, entry.projectName, entry.taskName),
-      ...drawerContext(entry.projectId, entry.projectName, entry.taskName, entry.projectColor),
-      range: `${timeFormatter.format(new Date(entry.start))} – ${stop}`,
-      duration: formatDuration(duration),
-      running,
-    };
-  });
+  const todayEntries = snapshot.todayEntries.map((entry) =>
+    timelineRow(entry, currentElapsed, timeFormatter),
+  );
 
   return {
     monthAverage: averageLabel(snapshot.month),
@@ -246,11 +303,12 @@ export function drawerView(snapshot: ControlSnapshot, now = new Date().toISOStri
           },
     today: formatDuration(today),
     todayEntryCount: snapshot.todayEntryCount,
-    todayEntryCountLabel: `${snapshot.todayEntryCount} ${snapshot.todayEntryCount === 1 ? "entry" : "entries"}`,
+    todayEntryCountLabel: entryCountLabel(snapshot.todayEntryCount),
     todayEntries,
     todayEntriesOmitted: snapshot.todayEntriesOmitted,
     todayEntriesOmittedLabel: omittedEntriesLabel(snapshot.todayEntriesOmitted),
     week: periodView(snapshot.week, currentElapsed),
+    yesterday: yesterdayView(snapshot.yesterday, currentElapsed, timeFormatter),
     month: periodView(snapshot.month, currentElapsed),
     pending:
       snapshot.pending === "stopping"

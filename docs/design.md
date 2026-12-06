@@ -40,6 +40,19 @@ truncated. It uses the description first, then the project name, then
 second. Running states append today's cumulative total as `ΣHH:MM`; minute
 precision keeps the total glanceable without crowding the bar.
 
+Toggl counts an entry toward the day it started. While a timer started before
+local midnight keeps running, the total follows that day instead, shown as
+`· yday ΣHH:MM` and advancing with the timer; it returns to today's total once
+the timer stops, or after a second midnight, when the start day is no longer
+yesterday. The tooltip then lists both yesterday's and today's totals.
+Yesterday's total comes from the current-period cache, or from last month's
+history on a month's first day, so the bar keeps today's total until one of
+them has synchronized. A complete cache is preferred over one capped at the
+1,000-entry limit; when only a capped cache covers yesterday, no total is shown
+and the bar keeps today's total. Until a read taken after midnight covers the whole
+day, the drawer marks yesterday stale; the bar keeps showing the running total,
+which relay updates keep current.
+
 The tooltip contains the untruncated description, project, start time, today's
 total, last synchronization time, and connection state. A stale running timer
 continues from the last trusted start time but is visibly marked stale.
@@ -149,18 +162,22 @@ Eww drawer consumes the watch projection and invokes the same CLI; it performs
 no network requests and receives no token.
 
 The drawer projection contains the current activity, Quick Resume rows, a
-bounded newest-first Today timeline, compact current-week and current-month
-aggregates, and aggregates for the two previous completed months.
+bounded newest-first Today timeline, a bounded Yesterday timeline from cached
+entries, compact current-week and current-month aggregates, and aggregates for
+the two previous completed months.
 One local one-second tick advances the current duration, Today total, running
-Today row, and eligible week and month totals together. The tick reuses the
+Today or Yesterday row, Yesterday's total, and eligible week and month totals
+together. The tick reuses the
 latest watch snapshot; it does not create another socket subscription,
 configuration read, or Toggl request.
 
 Today history is capped at 50 rows and trimmed further when needed to keep the
 projected snapshot at or below 48 KiB inside the protocol's 64 KiB frame limit.
 The projection reports the total row count and how many earlier rows were
-omitted, so truncation is visible rather than silent. The drawer receives only
-the week, month, and previous-month aggregates, not their entry rows.
+omitted, so truncation is visible rather than silent. Yesterday's rows, capped
+at 30, share that budget after Today's rows, except that a timer still running
+from yesterday is kept first. The drawer receives only the week, month, and
+previous-month aggregates, not their entry rows.
 
 ## Toggl integration
 

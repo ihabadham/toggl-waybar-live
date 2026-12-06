@@ -1,9 +1,11 @@
 import type { NormalizedEntry, RelayMessage } from "@toggl-waybar-live/shared";
 import { DateTime } from "luxon";
 import type { ControlMonthProjection } from "./control-protocol.js";
+import { withKnownDetails } from "./month-state.js";
 import { instantBelongsToMonth, type MonthWindow, monthWindowAt } from "./month-window.js";
 import type { ApiResult, RichTogglEntry } from "./toggl-api.js";
 import type { CoordinatorRequestScheduler } from "./toggl-request-scheduler.js";
+import type { YesterdaySource } from "./yesterday.js";
 
 const refreshIntervalMilliseconds = 60 * 60 * 1_000;
 const maximumReadsPerHour = 2;
@@ -47,6 +49,9 @@ interface CachedMonth {
   pendingChanges: Extract<RelayMessage, { type: "entry.changed" }>["change"][] | null;
   // Timers that ended without a known duration while a read was in flight.
   pendingEnded: string[] | null;
+  // Timers whose unknown end alone made the month stale, and the state to
+  // restore if each of them turns out deleted.
+  staleForEnded: { ids: Set<string>; previous: ControlMonthProjection["availability"] } | null;
 }
 
 interface MonthHistoryOptions {
@@ -91,11 +96,39 @@ export class MonthHistory {
           attemptedAt: null,
           pendingChanges: null,
           pendingEnded: null,
+          staleForEnded: null,
         };
         this.months.set(window.monthKey, month);
       }
       return month;
     });
+  }
+
+  private projectedAvailability(month: CachedMonth): ControlMonthProjection["availability"] {
+    const expired =
+      month.synchronizedAt !== null &&
+      this.options.now().getTime() - Date.parse(month.synchronizedAt) >=
+        refreshIntervalMilliseconds;
+    return month.availability === "ready" && expired ? "stale" : month.availability;
+  }
+
+  // Supplies yesterday's entries when yesterday fell in a completed month.
+  sourceContaining(instant: string): YesterdaySource | null {
+    const month = this.currentMonths().find((candidate) =>
+      instantBelongsToMonth(instant, candidate.window),
+    );
+    if (month === undefined) return null;
+    return {
+      availability: this.projectedAvailability(month),
+      partial: month.partial,
+      synchronizedAt: month.synchronizedAt,
+      entries: [...month.entries.values()],
+    };
+  }
+
+  // Every cached entry, for borrowing project names and colors.
+  entries(): NormalizedEntry[] {
+    return this.currentMonths().flatMap((month) => [...month.entries.values()]);
   }
 
   snapshot(): ControlMonthProjection[] {
@@ -109,12 +142,8 @@ export class MonthHistory {
         }
       }
       const average = dailyAverage(month.entries.values(), this.options.timezone);
-      const expired =
-        month.synchronizedAt !== null &&
-        this.options.now().getTime() - Date.parse(month.synchronizedAt) >=
-          refreshIntervalMilliseconds;
       return {
-        availability: month.availability === "ready" && expired ? "stale" : month.availability,
+        availability: this.projectedAvailability(month),
         partial: month.partial,
         key: month.window.monthKey,
         completedSeconds,
@@ -196,13 +225,17 @@ export class MonthHistory {
           // A capped list cannot take the edit, so its lower bound may no longer
           // hold; it shows as unsynchronized until the next read.
           month.availability = !replayed ? "ready" : month.partial ? "unavailable" : "stale";
-          month.synchronizedAt = this.options.now().toISOString();
+          // The read's start, not its return, bounds what it can have seen.
+          month.synchronizedAt = new Date(
+            month.attemptedAt ?? this.options.now().getTime(),
+          ).toISOString();
         }
       } catch {
         month.availability = this.failedAvailability(month);
       } finally {
         month.pendingChanges = null;
         month.pendingEnded = null;
+        month.staleForEnded = null;
       }
       this.options.publish();
     }
@@ -217,7 +250,8 @@ export class MonthHistory {
     if (action !== "deleted" && entry.stop === null && existing?.stop != null) return;
     month.entries.delete(entry.id);
     if (action !== "deleted" && instantBelongsToMonth(entry.start, month.window)) {
-      month.entries.set(entry.id, entry);
+      // Keep fetched project details the update lacks, as the week cache does.
+      month.entries.set(entry.id, withKnownDetails(entry, existing));
     }
   }
 
@@ -231,6 +265,8 @@ export class MonthHistory {
       month.pendingEnded?.push(id);
       // A cached row that already stopped holds the final duration.
       if (month.entries.get(id)?.stop !== null || month.synchronizedAt === null) continue;
+      month.staleForEnded ??= { ids: new Set(), previous: month.availability };
+      month.staleForEnded.ids.add(id);
       month.availability = month.partial ? "unavailable" : "stale";
     }
   }
@@ -252,7 +288,8 @@ export class MonthHistory {
     change: Extract<RelayMessage, { type: "entry.changed" }>["change"],
   ): boolean {
     const existing = month.entries.get(change.entry.id);
-    if (change.action === "deleted") return existing !== undefined;
+    // Running rows count toward no total, so deleting one changes none.
+    if (change.action === "deleted") return existing !== undefined && existing.stop !== null;
     if (
       existing !== undefined &&
       sameInstant(existing.start, change.entry.start) &&
@@ -279,6 +316,14 @@ export class MonthHistory {
       // an in-flight refresh can replay them.
       if (affects && month.synchronizedAt !== null) {
         month.availability = month.partial ? "unavailable" : "stale";
+        month.staleForEnded = null;
+      }
+      // A deleted timer has no final duration to wait for; when only such
+      // timers made the month stale, it returns to its earlier state.
+      const ended = month.staleForEnded;
+      if (action === "deleted" && ended?.ids.delete(entry.id) && ended.ids.size === 0) {
+        month.availability = ended.previous;
+        month.staleForEnded = null;
       }
     }
   }

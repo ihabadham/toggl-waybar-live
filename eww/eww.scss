@@ -307,7 +307,8 @@ scrollbar slider:active {
   margin-right: 8px;
 }
 
-.week-card {
+.week-card,
+.yesterday-card {
   margin-right: 8px;
 }
 
@@ -422,7 +423,8 @@ scrollbar slider:active {
 }
 
 
-.month-card:hover {
+.month-card:hover,
+.yesterday-card:hover {
   border-color: rgba(213, 143, 171, 0.5);
   background-color: rgba(185, 111, 136, 0.16);
 }

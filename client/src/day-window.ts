@@ -1,5 +1,7 @@
 import { DateTime } from "luxon";
 
+import { firstInstantOfDay } from "./month-window.js";
+
 export interface DayWindow {
   dayKey: string;
   end: string;
@@ -15,8 +17,11 @@ export function dayWindowAt(instant: string | Date, timezone: string): DayWindow
     throw new Error("Cannot derive local day from the supplied instant and timezone");
   }
 
-  const start = local.startOf("day");
-  const end = start.plus({ days: 1 });
+  // Both boundaries are the first instant of their local day, matching
+  // Yesterday's window, so a repeated or skipped midnight leaves no gap or
+  // overlap between the two days.
+  const start = firstInstantOfDay(local);
+  const end = firstInstantOfDay(local.plus({ days: 1 }));
   const dayKey = start.toISODate();
   const startUtc = start.toUTC().toISO();
   const endUtc = end.toUTC().toISO();
