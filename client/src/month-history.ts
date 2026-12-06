@@ -49,6 +49,9 @@ interface CachedMonth {
   pendingChanges: Extract<RelayMessage, { type: "entry.changed" }>["change"][] | null;
   // Timers that ended without a known duration while a read was in flight.
   pendingEnded: string[] | null;
+  // Timers whose unknown end alone made the month stale, and the state to
+  // restore if each of them turns out deleted.
+  staleForEnded: { ids: Set<string>; previous: ControlMonthProjection["availability"] } | null;
 }
 
 interface MonthHistoryOptions {
@@ -93,6 +96,7 @@ export class MonthHistory {
           attemptedAt: null,
           pendingChanges: null,
           pendingEnded: null,
+          staleForEnded: null,
         };
         this.months.set(window.monthKey, month);
       }
@@ -231,6 +235,7 @@ export class MonthHistory {
       } finally {
         month.pendingChanges = null;
         month.pendingEnded = null;
+        month.staleForEnded = null;
       }
       this.options.publish();
     }
@@ -260,6 +265,8 @@ export class MonthHistory {
       month.pendingEnded?.push(id);
       // A cached row that already stopped holds the final duration.
       if (month.entries.get(id)?.stop !== null || month.synchronizedAt === null) continue;
+      month.staleForEnded ??= { ids: new Set(), previous: month.availability };
+      month.staleForEnded.ids.add(id);
       month.availability = month.partial ? "unavailable" : "stale";
     }
   }
@@ -309,6 +316,14 @@ export class MonthHistory {
       // an in-flight refresh can replay them.
       if (affects && month.synchronizedAt !== null) {
         month.availability = month.partial ? "unavailable" : "stale";
+        month.staleForEnded = null;
+      }
+      // A deleted timer has no final duration to wait for; when only such
+      // timers made the month stale, it returns to its earlier state.
+      const ended = month.staleForEnded;
+      if (action === "deleted" && ended?.ids.delete(entry.id) && ended.ids.size === 0) {
+        month.availability = ended.previous;
+        month.staleForEnded = null;
       }
     }
   }

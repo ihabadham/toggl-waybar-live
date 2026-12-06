@@ -2506,6 +2506,79 @@ describe("client coordinator", () => {
     expect(drawerView(instance.snapshot()).yesterday.confirmedEmpty).toBe(true);
   });
 
+  it("confirms an empty yesterday on the 1st when the relay reports idle before the deletion", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const running = entry({ id: "1031", start: "2026-10-31T20:00:00Z" });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [running] : []),
+    );
+    const instance = coordinator(
+      api({ fetchMonth, fetchCurrent: vi.fn(async () => success(running)) }),
+      { initialCurrent: running, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+
+    instance.applyRelay({
+      version: 1,
+      type: "snapshot",
+      snapshot: {
+        status: "idle",
+        updatedAt: "2026-11-01T10:00:00Z",
+        eventId: "20",
+        eventCreatedAt: "2026-11-01T10:00:00Z",
+      },
+    });
+    expect(instance.snapshot().yesterday?.daySynchronized).toBe(false);
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().history?.[0]).toMatchObject({ availability: "ready" });
+    expect(drawerView(instance.snapshot()).yesterday.confirmedEmpty).toBe(true);
+  });
+
+  it("keeps history stale for an unrelated edit when an ended timer is then deleted", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const running = entry({ id: "1032", start: "2026-10-31T20:00:00Z" });
+    const other = entry({
+      id: "1033",
+      start: "2026-10-30T08:00:00Z",
+      stop: "2026-10-30T09:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [running, other] : []),
+    );
+    const instance = coordinator(
+      api({ fetchMonth, fetchCurrent: vi.fn(async () => success(running)) }),
+      { initialCurrent: running, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+
+    instance.applyRelay({
+      version: 1,
+      type: "snapshot",
+      snapshot: {
+        status: "idle",
+        updatedAt: "2026-11-01T10:00:00Z",
+        eventId: "21",
+        eventCreatedAt: "2026-11-01T10:00:00Z",
+      },
+    });
+    instance.applyRelay(
+      changed({ ...other, stop: "2026-10-30T10:00:00Z", durationSeconds: 7_200 }),
+    );
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().history?.[0]).toMatchObject({ availability: "stale" });
+  });
+
   it("marks last month stale when a refresh finds its running timer gone", async () => {
     const running = entry({ id: "july-gone", start: "2026-07-31T10:00:00Z" });
     let currentRunning = true;
