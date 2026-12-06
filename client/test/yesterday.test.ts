@@ -2,6 +2,7 @@ import type { NormalizedEntry } from "@toggl-waybar-live/shared";
 import { describe, expect, it } from "vitest";
 
 import { controlYesterdayProjectionSchema } from "../src/control-protocol.js";
+import { dayWindowAt, instantBelongsToDay } from "../src/day-window.js";
 import { projectDetailsFrom } from "../src/project-details.js";
 import {
   unavailableYesterdaySource,
@@ -73,6 +74,23 @@ describe("yesterday window across a repeated midnight", () => {
       dayKey: "2026-10-24",
       end: "2026-10-25T00:00:00.000Z",
     });
+  });
+});
+
+describe("today and yesterday across a repeated midnight", () => {
+  it("leaves no gap between yesterday's end and today's start", () => {
+    const instant = "2026-10-25T12:00:00Z";
+    const today = dayWindowAt(instant, "Atlantic/Azores");
+    const yesterday = yesterdayWindowAt(instant, "Atlantic/Azores");
+    expect(today.dayKey).toBe("2026-10-25");
+    expect(today.start).toBe(yesterday.end);
+    expect(instantBelongsToDay("2026-10-25T00:30:00Z", today)).toBe(true);
+  });
+
+  it("starts the next day where today ends across a skipped midnight", () => {
+    const today = dayWindowAt("2026-04-23T12:00:00Z", "Africa/Cairo");
+    const tomorrow = dayWindowAt("2026-04-24T12:00:00Z", "Africa/Cairo");
+    expect(today.end).toBe(tomorrow.start);
   });
 });
 
