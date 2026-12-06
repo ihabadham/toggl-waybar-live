@@ -65,14 +65,23 @@ export function boundedControlSnapshot(
   maximumBytes = maximumProjectedControlSnapshotBytes,
 ): ControlSnapshot {
   const snapshot = packedControlSnapshot(base, entries, maximumBytes);
+  const { yesterday: _omitted, ...withoutYesterday } = base;
   // Yesterday must never make a snapshot undeliverable. When the rest of the
   // snapshot leaves no room even for Yesterday's empty summary, it is left out
   // and the drawer shows Yesterday as unavailable.
-  if (snapshot.yesterday === undefined || controlFrameBytes(snapshot) <= maximumBytes) {
-    return snapshot;
+  if (snapshot.yesterday !== undefined && controlFrameBytes(snapshot) > maximumBytes) {
+    return packedControlSnapshot(withoutYesterday, entries, maximumBytes);
   }
-  const { yesterday: _omitted, ...withoutYesterday } = base;
-  return packedControlSnapshot(withoutYesterday, entries, maximumBytes);
+  // An unavailable Yesterday that lists no rows shows the same waiting state
+  // as no Yesterday at all, so it must not take room from Today's rows.
+  if (
+    snapshot.yesterday?.availability === "unavailable" &&
+    snapshot.yesterday.entries.length === 0
+  ) {
+    const without = packedControlSnapshot(withoutYesterday, entries, maximumBytes);
+    if (without.todayEntries.length > snapshot.todayEntries.length) return without;
+  }
+  return snapshot;
 }
 
 function packedControlSnapshot(
