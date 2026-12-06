@@ -175,6 +175,14 @@ describe("client state", () => {
     });
   });
 
+  it("leaves Yesterday's fields out of the renderer state while they do not apply", () => {
+    const state = applyRichCreateResult(createState(window.dayKey), richEntry(), window);
+    const renderer = toRendererState(state, "2026-08-27T12:00:00Z");
+
+    expect(renderer).not.toHaveProperty("yesterdayTrackedSeconds");
+    expect(renderer).not.toHaveProperty("runningContributesToYesterday");
+  });
+
   it("projects pending state for renderers", () => {
     const state = setPending(createState(window.dayKey), "resuming");
     expect(toRendererState(state, "2026-08-27T12:00:00Z").pending).toBe("resuming");

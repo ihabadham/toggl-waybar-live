@@ -1620,7 +1620,7 @@ describe("client coordinator", () => {
   it("drops a borrowed project name that would push the snapshot past its size limit", async () => {
     const earlier = entry({
       id: "y-earlier",
-      projectName: "P".repeat(2_000),
+      projectName: "P".repeat(250),
       start: "2026-08-26T06:00:00Z",
       stop: "2026-08-26T08:00:00Z",
       durationSeconds: 7_200,
@@ -1701,6 +1701,45 @@ describe("client coordinator", () => {
     expect(instance.snapshot().current?.projectName).toHaveLength(200);
     const renderer = instance.rendererState();
     expect(renderer.projectName).toBeNull();
+    expect(fitsRuntimeState(renderer)).toBe(true);
+  });
+
+  it("writes what older daemons wrote when Yesterday's total would overflow Waybar's file", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = async (description: string) => {
+      const running = entry({ id: "y-running", description, start: "2026-08-26T20:00:00Z" });
+      const instance = coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    // Runtime file size without the Yesterday fields.
+    const olderBytes = async (length: number) => {
+      const {
+        yesterdayTrackedSeconds: _seconds,
+        runningContributesToYesterday: _contributes,
+        ...older
+      } = (await build("y".repeat(length))).rendererState();
+      return Buffer.byteLength(JSON.stringify(older), "utf8");
+    };
+    const base = await olderBytes(1);
+    const perCharacter = ((await olderBytes(1_001)) - base) / 1_000;
+    // Leave room for the older fields but not for Yesterday's.
+    const padding = Math.floor((64 * 1_024 - base - 20) / perCharacter);
+    const renderer = (await build("y".repeat(1 + padding))).rendererState();
+
+    expect(renderer).not.toHaveProperty("yesterdayTrackedSeconds");
+    expect(renderer).not.toHaveProperty("runningContributesToYesterday");
     expect(fitsRuntimeState(renderer)).toBe(true);
   });
 

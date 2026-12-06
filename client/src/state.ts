@@ -383,7 +383,6 @@ export function toRendererState(
       ? Math.max(0, (Date.parse(generatedAt) - Date.parse(current.start)) / 1_000)
       : 0;
   const usableStatus = current === null ? "idle" : "running";
-  const runningContributesToYesterday = current !== null && yesterdayCompletedSeconds !== null;
 
   return {
     status: state.connection === "offline" ? "offline" : usableStatus,
@@ -394,12 +393,16 @@ export function toRendererState(
     entryStart: current?.start ?? null,
     todayTrackedSeconds: completedSeconds(state.entries) + runningSeconds,
     runningContributesToToday,
-    yesterdayTrackedSeconds:
-      current !== null && yesterdayCompletedSeconds !== null
-        ? yesterdayCompletedSeconds +
-          Math.max(0, (Date.parse(generatedAt) - Date.parse(current.start)) / 1_000)
-        : 0,
-    runningContributesToYesterday,
+    // Written only while they apply, so a state without them is byte for byte
+    // what older daemons wrote and fits the reader's limit the same way.
+    ...(current !== null && yesterdayCompletedSeconds !== null
+      ? {
+          yesterdayTrackedSeconds:
+            yesterdayCompletedSeconds +
+            Math.max(0, (Date.parse(generatedAt) - Date.parse(current.start)) / 1_000),
+          runningContributesToYesterday: true,
+        }
+      : {}),
     generatedAt,
     lastSynchronizedAt: state.lastSynchronizedAt,
     pending: state.pending,

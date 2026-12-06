@@ -357,11 +357,10 @@ export class ClientCoordinator {
         ? yesterday.completedSeconds
         : null;
     const renderer = toRendererState(state, generatedAt, yesterdaySeconds);
-    // Borrowed project details must never make Waybar's file unreadable; when
-    // they would, the timer keeps only the details it carries itself.
-    return state === viewed || fitsRuntimeState(renderer)
-      ? renderer
-      : toRendererState(viewed, generatedAt, yesterdaySeconds);
+    // Borrowed project details and Yesterday's total must never make Waybar's
+    // file unreadable; when they would, Waybar gets what older daemons wrote:
+    // the timer's own details and today's total.
+    return fitsRuntimeState(renderer) ? renderer : toRendererState(viewed, generatedAt, null);
   }
 
   subscribe(subscriber: Subscriber): () => void {
