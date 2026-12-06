@@ -5,7 +5,7 @@ import { maximumPresets } from "./presets.js";
 import { projectColorSchema } from "./project-color.js";
 
 const decimalIdSchema = z.string().regex(/^\d+$/);
-const monthKeySchema = z.string().regex(/^\d{4}-\d{2}$/);
+const monthKeySchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const timezoneSchema = z.string().refine((value) => {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value }).format(0);
@@ -104,6 +104,8 @@ export const controlMonthProjectionSchema = z.strictObject({
   key: monthKeySchema.nullable(),
   completedSeconds: z.number().finite().nonnegative(),
   currentContributes: z.boolean(),
+  trackedDays: z.number().int().nonnegative().optional(),
+  averageDailySeconds: z.number().finite().nonnegative().nullable().optional(),
   synchronizedAt: rfc3339Schema.nullable(),
 });
 
@@ -131,6 +133,7 @@ export const controlSnapshotSchema = z
     todayEntriesOmitted: z.number().int().nonnegative(),
     month: controlMonthProjectionSchema,
     week: controlWeekProjectionSchema.optional(),
+    history: z.array(controlMonthProjectionSchema).max(2).optional(),
     presets: z.array(resumePresetSchema).max(maximumPresets),
     generatedAt: rfc3339Schema,
     lastSynchronizedAt: rfc3339Schema.nullable(),

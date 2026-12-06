@@ -149,8 +149,8 @@ Eww drawer consumes the watch projection and invokes the same CLI; it performs
 no network requests and receives no token.
 
 The drawer projection contains the current activity, Quick Resume rows, a
-bounded newest-first Today timeline, and compact current-week and current-month
-aggregates.
+bounded newest-first Today timeline, compact current-week and current-month
+aggregates, and aggregates for the two previous completed months.
 One local one-second tick advances the current duration, Today total, running
 Today row, and eligible week and month totals together. The tick reuses the
 latest watch snapshot; it does not create another socket subscription,
@@ -160,7 +160,7 @@ Today history is capped at 50 rows and trimmed further when needed to keep the
 projected snapshot at or below 48 KiB inside the protocol's 64 KiB frame limit.
 The projection reports the total row count and how many earlier rows were
 omitted, so truncation is visible rather than silent. The drawer receives only
-the week and month aggregates, not full history.
+the week, month, and previous-month aggregates, not their entry rows.
 
 ## Toggl integration
 
@@ -197,21 +197,25 @@ idempotent echo of the already-applied local result.
 Healthy operation is push-driven. A full Today/current reconciliation is
 limited to at most once per ten-minute window. While the relay is unavailable,
 a current-entry-only check may run in the alternating five-minute window. The
-optional month read runs only inside a full reconciliation, at most once per
-hour, after the core Today/current state succeeds and quota remains available.
+optional current-period read runs only inside a full reconciliation, at most
+once per hour, after the core Today/current state succeeds and quota remains
+available. Each of the two previous months has its own read, at most once per
+hour, and no more than two history reads run in any hour, even across a month
+rollover. They start after daemon startup and after maintenance reconciliation,
+through the same scheduler and quota gate.
 
-The scheduled-maintenance ceiling is 19 requests per hour: twelve requests
+The scheduled-maintenance ceiling is 21 requests per hour: twelve requests
 from six full Today/current reconciliations, six disconnected current checks,
-and one month read. This leaves eleven requests below Toggl's documented
-30-request sliding-window quota before user-triggered or conflict-confirmation
-traffic. Independently, the quota gate stops background work when Toggl reports
+one current-period read, and two previous-month reads. This leaves nine
+requests below Toggl's documented 30-request sliding-window quota before
+user-triggered or conflict-confirmation traffic. Independently, the quota gate stops background work when Toggl reports
 six or fewer requests remaining and honors the reported reset interval.
 
 Every Toggl REST operation passes through one scheduler. It allows one active
 request, spaces request starts by at least one second, and gives admitted Stop,
 Resume, and confirmation work priority over queued background reads. A queued
 background request is skipped without consuming quota when newer state makes
-it irrelevant. Interactive requests remain additional to the 19-request
+it irrelevant. Interactive requests remain additional to the 21-request
 maintenance ceiling, and their quota headers feed the same gate.
 
 ## Protocol and state

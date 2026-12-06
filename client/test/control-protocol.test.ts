@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-
 import {
   commandResultSchema,
+  controlMonthProjectionSchema,
   controlRequestSchema,
   controlSnapshotSchema,
 } from "../src/control-protocol.js";
@@ -236,5 +236,26 @@ describe("local control protocol", () => {
     };
 
     expect(controlSnapshotSchema.parse(unavailableSnapshot)).toEqual(unavailableSnapshot);
+  });
+});
+
+describe("month keys", () => {
+  it("accepts only real calendar months", () => {
+    const projection = {
+      availability: "ready",
+      partial: false,
+      completedSeconds: 0,
+      currentContributes: false,
+      synchronizedAt: null,
+    };
+    expect(controlMonthProjectionSchema.safeParse({ ...projection, key: "2026-12" }).success).toBe(
+      true,
+    );
+    expect(controlMonthProjectionSchema.safeParse({ ...projection, key: "2026-13" }).success).toBe(
+      false,
+    );
+    expect(controlMonthProjectionSchema.safeParse({ ...projection, key: "2026-00" }).success).toBe(
+      false,
+    );
   });
 });

@@ -27,9 +27,9 @@ Restarting performs an immediate full reconciliation and reconnects the relay:
 systemctl --user restart toggl-waybar-live.service
 ```
 
-The scheduled-maintenance worst case is 19 Toggl requests per hour: twelve from
+The scheduled-maintenance worst case is 21 Toggl requests per hour: twelve from
 six full Today/current reconciliations, six disconnected current-only checks,
-and one hourly month refresh. That leaves eleven requests below Toggl's
+one hourly current-period refresh, and two hourly historical-month reads. That leaves nine requests below Toggl's
 documented 30-request quota before user-triggered writes or conflict checks.
 The shared quota gate is stricter in practice: it stops background work when
 Toggl reports six or fewer requests remaining and honors the reset header.
@@ -198,3 +198,28 @@ commands remove only this project's named files and directories, including
 persisted presets and its disposable cache. The Cloudflare and Toggl deletions
 are separate so local removal cannot silently leave a webhook or hosted relay
 behind.
+
+
+### Historical totals
+
+The optional drawer reveals two completed months under This Month. A daemon
+restart reloads their cache; opening or closing the drawer does not refresh it.
+Each month has an independent hourly refresh deadline and availability state.
+Relay edits update the cached entries and mark their month stale until reconciled.
+A month at the 1,000-entry limit cannot take an edit without risking a wrong
+lower bound, so an edit makes it show as waiting for sync until its next read.
+The cache holds only the previous two calendar months and rolls over in the
+configured timezone. Historical failures do not take the timer command lock or
+replace the current timer's error state.
+
+To inspect aggregates without entry descriptions, read the drawer projection:
+
+```sh
+~/.local/bin/toggl-waybar watch | jq -c '{history, weekAverage, monthAverage}'
+```
+
+Daily averages exclude running entries. Partial lists suppress averages; a
+successful empty period has a zero average, while unavailable data has a dash.
+The widget uses the unrounded tracked time across the account. Report filters,
+rounding, a different workspace, or a different profile timezone can change a
+comparison with the Toggl website.

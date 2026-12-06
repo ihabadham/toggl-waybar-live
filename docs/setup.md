@@ -199,7 +199,11 @@ The unit keeps Eww in the foreground with the Wayland backend and belongs to the
 graphical session. The installer never invokes a package manager, reloads or
 starts systemd, or changes Sway or Waybar files. The config lives under
 `${XDG_CONFIG_HOME:-$HOME/.config}/toggl-waybar-live/eww/`. Rerun the command
-after upgrading the checkout whenever drawer code or Eww assets change.
+after upgrading the checkout whenever drawer code or Eww assets change, then run
+`systemctl --user restart toggl-waybar-drawer.service` after restarting the core
+service. The restart replaces the drawer's running watch process, which an older
+CLI would otherwise keep, and that older process cannot read a newer daemon's
+snapshot fields.
 
 Enable the optional service after installation:
 
@@ -241,3 +245,23 @@ flow](https://developers.cloudflare.com/workers/ci-cd/builds/) and [build
 configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).
 The production-only branch setting follows Cloudflare's [build branch
 controls](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/).
+
+
+### Previous months and daily averages
+
+Click the **This Month** card to reveal the two completed calendar months,
+with a total and average per tracked day for each. Click again to collapse it.
+Today and month history share the detail area; opening one closes the other, and reopening the drawer starts with both collapsed.
+
+Week and month cards also show the average per tracked day. Averages follow
+[Toggl Track Reports](https://support.toggl.com/en-us/article/summary-report-1emjk2m/):
+completed duration divided by the distinct start dates, in the configured timezone,
+of completed entries with tracked time, including tracked weekends. A running timer contributes to the live current-period
+total, but joins the average after it stops.
+
+Historical reads run in the background at most once per month per hour, through
+the same quota gate and scheduler as other reads. Expanding the drawer makes no
+network requests. A failed refresh keeps cached values with a stale cue, except a capped month
+an edit invalidated, which keeps waiting for sync; unavailable
+months display a dash. Lists reaching the 1,000-entry limit display partial totals
+and omit the average, because incomplete data cannot establish a complete average.

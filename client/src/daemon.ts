@@ -109,12 +109,14 @@ export async function startDaemon(): Promise<DaemonController> {
     },
   });
   relay.start();
+  maintenance = coordinator.refreshHistory().catch(() => log("history_refresh_failed", "warning"));
 
   const maintenanceTimer = setInterval(() => {
     maintenance = maintenance
       .then(async () => {
         coordinator.advanceCalendar();
         await reconcile();
+        await coordinator.refreshHistory();
       })
       .catch(() => log("maintenance_failed", "error"));
   }, maintenanceIntervalMilliseconds);
