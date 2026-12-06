@@ -73,13 +73,33 @@ function formatRelativeAge(start: string, now: string): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+let cachedStartTime: {
+  start: string;
+  localDate: string;
+  includeDate: boolean;
+  label: string;
+} | null = null;
+
 function formatStartTime(start: string, now: string): string {
   const includeDate = elapsedSince(start, now) >= 86_400;
-  return new Intl.DateTimeFormat(undefined, {
+  const date = new Date(start);
+  const localDate = date.toString();
+  if (
+    cachedStartTime?.start === start &&
+    cachedStartTime.localDate === localDate &&
+    cachedStartTime.includeDate === includeDate
+  ) {
+    return cachedStartTime.label;
+  }
+
+  const label = new Intl.DateTimeFormat(undefined, {
     ...(includeDate ? { month: "short", day: "numeric" } : {}),
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date(start));
+  }).format(date);
+  // The local representation invalidates the single-entry cache when the timezone changes.
+  cachedStartTime = { start, localDate, includeDate, label };
+  return label;
 }
 
 function todayAt(state: RendererState, now: string): number {

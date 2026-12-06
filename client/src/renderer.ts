@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { realpathSync } from "node:fs";
+import type { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { loadRendererOptions } from "./config.js";
@@ -33,6 +34,56 @@ export async function renderOnce(
   return JSON.stringify(renderWaybar(state, now, { labelMaxChars }));
 }
 
+export function startRenderer(
+  render: () => Promise<string>,
+  output: Writable = process.stdout,
+): () => void {
+  let writing = false;
+  let blocked = false;
+  let pendingTick = false;
+  let stopped = false;
+  const onDrain = (): void => {
+    blocked = false;
+    if (pendingTick) {
+      void tick();
+    }
+  };
+  const tick = async (): Promise<void> => {
+    if (stopped || writing) {
+      return;
+    }
+    if (blocked) {
+      pendingTick = true;
+      return;
+    }
+    pendingTick = false;
+    writing = true;
+    try {
+      const value = await render();
+      if (!stopped && !output.write(`${value}\n`)) {
+        blocked = true;
+        output.once("drain", onDrain);
+      }
+    } finally {
+      writing = false;
+    }
+  };
+
+  const timer = setInterval(() => void tick(), tickMilliseconds);
+  const stop = (): void => {
+    stopped = true;
+    clearInterval(timer);
+    output.off("drain", onDrain);
+    process.off("SIGTERM", stop);
+    process.off("SIGINT", stop);
+    process.exitCode = 0;
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+  void tick();
+  return stop;
+}
+
 async function main(): Promise<void> {
   let runtimePath: string;
   let labelMaxChars: number;
@@ -47,27 +98,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  let writing = false;
-  const tick = async (): Promise<void> => {
-    if (writing) {
-      return;
-    }
-    writing = true;
-    try {
-      process.stdout.write(`${await renderOnce(runtimePath, labelMaxChars)}\n`);
-    } finally {
-      writing = false;
-    }
-  };
-
-  await tick();
-  const timer = setInterval(() => void tick(), tickMilliseconds);
-  const stop = (): void => {
-    clearInterval(timer);
-    process.exitCode = 0;
-  };
-  process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
+  startRenderer(() => renderOnce(runtimePath, labelMaxChars));
 }
 
 function isMainModule(): boolean {
