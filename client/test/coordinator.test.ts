@@ -1668,6 +1668,8 @@ describe("client coordinator", () => {
       const snapshot = instance.snapshot();
       expect(snapshot.current).toMatchObject({ id: "y-running", projectName: null });
       expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+      // Waybar's file has its own, larger limit and keeps the name.
+      expect(instance.rendererState().projectName).toHaveLength(250);
     },
   );
 

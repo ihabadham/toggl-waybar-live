@@ -41,6 +41,7 @@ import {
   type ResumePreset,
   upsertPresets,
 } from "./presets.js";
+import type { ProjectColor } from "./project-color.js";
 import { fetchedDetails, type ProjectDetails, projectDetailsFrom } from "./project-details.js";
 import type { QuotaGate } from "./quota-gate.js";
 import {
@@ -183,6 +184,11 @@ function changeEndsEntry(message: RelayChangeMessage, entryId: string): boolean 
   );
 }
 
+interface CurrentDetails {
+  projectColor: ProjectColor | null;
+  projectName: string | null;
+}
+
 export class ClientCoordinator {
   private ambiguousCreateUnresolved = false;
   private authoritativeIdle = false;
@@ -247,12 +253,22 @@ export class ClientCoordinator {
   private viewAt(generatedAt: string): {
     snapshot: ControlSnapshot;
     yesterday: ControlYesterdayProjection;
+    details: CurrentDetails | null;
   } {
     const state = this.stateAt(generatedAt);
     const current = this.withOwnCachedDetails(state.current);
     const monthWindow = this.periodWindow(generatedAt);
     const yesterday = this.yesterdayAt(generatedAt, monthWindow);
     const projects = this.projectDetails();
+    // Each output applies its own size limit to these details, so Waybar is
+    // not limited by what the drawer frame had room for.
+    const details: CurrentDetails | null =
+      current === null
+        ? null
+        : {
+            projectColor: projects.color(current.projectId, current.projectColor),
+            projectName: projects.name(current.projectId, current.projectName),
+          };
     const base: ControlSnapshotBase = {
       version: 1,
       type: "snapshot",
@@ -268,8 +284,8 @@ export class ClientCoordinator {
               workspaceId: current.workspaceId,
               description: current.description,
               projectId: current.projectId,
-              projectColor: projects.color(current.projectId, current.projectColor),
-              projectName: projects.name(current.projectId, current.projectName),
+              projectColor: details?.projectColor ?? null,
+              projectName: details?.projectName ?? null,
               start: current.start,
               taskName: current.taskName,
             },
@@ -326,7 +342,7 @@ export class ClientCoordinator {
         todayEntries,
       );
     }
-    return { snapshot, yesterday };
+    return { snapshot, yesterday, details };
   }
 
   rendererState(): RendererState {
@@ -337,20 +353,22 @@ export class ClientCoordinator {
   // Waybar shows the running timer's project and, while a timer started
   // yesterday keeps running, yesterday's total in place of today's.
   private rendererStateFrom(
-    { snapshot, yesterday }: { snapshot: ControlSnapshot; yesterday: ControlYesterdayProjection },
+    {
+      details,
+      yesterday,
+    }: { details: CurrentDetails | null; yesterday: ControlYesterdayProjection },
     generatedAt: string,
   ): RendererState {
     const viewed = this.stateAt(generatedAt);
     const current = viewed.current;
     const state =
-      current === null || snapshot.current === null
+      current === null || details === null
         ? viewed
         : {
             ...viewed,
             current: {
               ...current,
-              projectColor: snapshot.current.projectColor,
-              projectName: snapshot.current.projectName,
+              ...details,
             },
           };
     // A capped day's total is not shown, so Waybar keeps today's total.
