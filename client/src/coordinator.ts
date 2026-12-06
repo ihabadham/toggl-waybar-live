@@ -1,16 +1,18 @@
 import type { NormalizedEntry, RelayMessage } from "@toggl-waybar-live/shared";
 
-import type {
-  CommandResult,
-  ControlErrorCode,
-  ControlRequest,
-  ControlSnapshot,
-  ControlYesterdayProjection,
+import {
+  type CommandResult,
+  type ControlErrorCode,
+  type ControlRequest,
+  type ControlSnapshot,
+  type ControlYesterdayProjection,
+  controlFrameBytes,
 } from "./control-protocol.js";
 import {
   boundedControlSnapshot,
   type ControlSnapshotBase,
   chronologicalTodayEntries,
+  maximumProjectedControlSnapshotBytes,
 } from "./control-snapshot.js";
 import { type DayWindow, dayWindowAt } from "./day-window.js";
 import { dailyAverage, MonthHistory } from "./month-history.js";
@@ -300,10 +302,28 @@ export class ClientCoordinator {
       lastSynchronizedAt: state.lastSynchronizedAt,
       error: this.error,
     };
-    return {
-      snapshot: boundedControlSnapshot(base, chronologicalTodayEntries(state)),
-      yesterday,
-    };
+    const todayEntries = chronologicalTodayEntries(state);
+    let snapshot = boundedControlSnapshot(base, todayEntries);
+    // Borrowed project details must never make a snapshot undeliverable; when
+    // they would, the running timer keeps only the details it carries itself.
+    if (
+      current !== null &&
+      base.current !== null &&
+      controlFrameBytes(snapshot) > maximumProjectedControlSnapshotBytes
+    ) {
+      snapshot = boundedControlSnapshot(
+        {
+          ...base,
+          current: {
+            ...base.current,
+            projectColor: current.projectColor,
+            projectName: current.projectName,
+          },
+        },
+        todayEntries,
+      );
+    }
+    return { snapshot, yesterday };
   }
 
   rendererState(): RendererState {
