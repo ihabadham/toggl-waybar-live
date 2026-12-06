@@ -1085,8 +1085,10 @@ export class ClientCoordinator {
         this.history.markEntryChanged(endedId);
         const ended = this.state.current;
         if (ended !== null) {
-          // Only timers that could still belong to yesterday matter.
-          const since = Date.parse(this.timestamp()) - 2 * 24 * 60 * 60 * 1_000;
+          // Only timers that started yesterday or later can still matter.
+          const since = Date.parse(
+            yesterdayWindowAt(this.timestamp(), this.options.timezone).start,
+          );
           this.endedWithoutStop = [
             ...this.endedWithoutStop.filter((timer) => Date.parse(timer.start) >= since),
             { id: ended.id, start: ended.start, endedAt: this.timestamp() },

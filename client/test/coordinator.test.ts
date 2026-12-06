@@ -2379,6 +2379,47 @@ describe("client coordinator", () => {
     });
   });
 
+  it("remembers a timer that ended without a stop entry across a 25-hour yesterday", async () => {
+    // Athens repeats an hour on 2026-10-25, so that day lasts 25 hours.
+    let clock = new Date("2026-10-26T10:00:00Z");
+    const first = entry({ id: "y-first", start: "2026-10-24T21:10:00Z" });
+    const second = entry({ id: "t-second", start: "2026-10-26T20:00:00Z" });
+    let current: RichTogglEntry | null = null;
+    const instance = new ClientCoordinator({
+      api: api({
+        fetchToday: vi.fn(async () => success([])),
+        fetchMonth: vi.fn(async () => success([])),
+        fetchCurrent: vi.fn(async () => success(current)),
+        stopTimeEntry: vi.fn(async () => failure({ status: 409 })),
+      }),
+      timezone: "Europe/Athens",
+      weekStart: 0,
+      quotaGate: { record: vi.fn() },
+      requestScheduler: immediateScheduler(),
+      now: () => clock,
+      initialState: setConnection(createState("2026-10-26"), "connected"),
+    });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    // The first timer is learned only by a current read, so no cache holds it.
+    current = first;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    current = null;
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+
+    // 48 hours and 20 minutes after the first timer started, still yesterday
+    // by the local calendar, a second timer ends without a stop entry.
+    clock = new Date("2026-10-26T21:30:00Z");
+    current = second;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    current = null;
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-10-25",
+      daySynchronized: false,
+    });
+  });
+
   it("marks last month stale when a refresh finds its running timer gone", async () => {
     const running = entry({ id: "july-gone", start: "2026-07-31T10:00:00Z" });
     let currentRunning = true;
