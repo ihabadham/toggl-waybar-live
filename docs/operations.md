@@ -206,6 +206,8 @@ The optional drawer reveals two completed months under This Month. A daemon
 restart reloads their cache; opening or closing the drawer does not refresh it.
 Each month has an independent hourly refresh deadline and availability state.
 Relay edits update the cached entries and mark their month stale until reconciled.
+A month at the 1,000-entry limit cannot take an edit without risking a wrong
+lower bound, so an edit makes it show as waiting for sync until its next read.
 The cache holds only the previous two calendar months and rolls over in the
 configured timezone. Historical failures do not take the timer command lock or
 replace the current timer's error state.
