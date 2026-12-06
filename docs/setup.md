@@ -260,7 +260,9 @@ or for the previous month on the first day of a month, so it adds no Toggl
 requests. Entries count toward the day they started, as in Toggl Reports; a
 timer still running from yesterday stays on yesterday's timeline and adds its
 live time to yesterday's total, and Waybar shows that total as `yday Σ` until
-the timer stops. The timeline lists up to 30 of the most recent entries,
+the timer stops. Waybar shows today's total instead while yesterday's entries
+are unavailable or capped, and after a second midnight. The timeline lists up
+to 30 of the most recent entries,
 including a timer still running unless its row alone would exceed the drawer's
 update size, and fewer when long descriptions would exceed
 the drawer's update size. A day at Toggl's 1,000-entry list limit shows no total,
