@@ -226,7 +226,8 @@ export class MonthHistory {
       // A read in flight may return the entry still running; its result is
       // checked against this list before it is marked ready.
       month.pendingEnded?.push(id);
-      if (!month.entries.has(id) || month.synchronizedAt === null) continue;
+      // A cached row that already stopped holds the final duration.
+      if (month.entries.get(id)?.stop !== null || month.synchronizedAt === null) continue;
       month.availability = month.partial ? "unavailable" : "stale";
     }
   }
