@@ -299,6 +299,23 @@ describe("yesterday projection", () => {
     });
   });
 
+  it("keeps the day unsynchronized until a read after a timer ended without a stop entry", () => {
+    const ended = [{ id: "85", start: "2026-08-26T20:00:00Z", endedAt: "2026-08-27T10:00:00Z" }];
+    expect(yesterdayProjection(window, source([]), null, undefined, ended)).toMatchObject({
+      availability: "stale",
+      daySynchronized: false,
+    });
+    expect(
+      yesterdayProjection(
+        window,
+        source([], { synchronizedAt: "2026-08-27T10:30:00Z" }),
+        null,
+        undefined,
+        ended,
+      ).daySynchronized,
+    ).toBe(true);
+  });
+
   it("ignores a timer that started today", () => {
     const projection = yesterdayProjection(window, source([]), {
       id: "42",

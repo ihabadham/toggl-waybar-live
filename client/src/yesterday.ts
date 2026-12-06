@@ -29,6 +29,14 @@ export interface YesterdayRunningEntry {
   start: string;
 }
 
+// A timer that ended without a confirmed stop entry: its final row is
+// unknown until a cache read that started after it ended.
+export interface EndedWithoutStop {
+  id: string;
+  start: string;
+  endedAt: string;
+}
+
 export const unavailableYesterdaySource: YesterdaySource = {
   availability: "unavailable",
   partial: false,
@@ -73,6 +81,7 @@ export function yesterdayProjection(
   source: YesterdaySource,
   current: YesterdayRunningEntry | null,
   projects: ProjectDetails = projectDetailsFrom([source.entries]),
+  ended: readonly EndedWithoutStop[] = [],
 ): ControlYesterdayProjection {
   // A timer confirmed running since yesterday is shown even before yesterday's
   // completed entries have synchronized.
@@ -151,10 +160,21 @@ export function yesterdayProjection(
   const entries = ordered.filter((row) => listed.has(row));
   // A cached row still running that is no longer the current timer ended
   // somewhere else; its duration is unknown until the cache hears of it.
-  const endedElsewhere = source.entries.some(
-    (entry) =>
-      entry.stop === null && entry.id !== current?.id && instantBelongsToDay(entry.start, window),
-  );
+  const endedElsewhere =
+    source.entries.some(
+      (entry) =>
+        entry.stop === null && entry.id !== current?.id && instantBelongsToDay(entry.start, window),
+    ) ||
+    // A timer from this day that ended without a stop entry and that no read
+    // started after its end has returned completed: its duration is missing.
+    ended.some(
+      (timer) =>
+        timer.id !== current?.id &&
+        instantBelongsToDay(timer.start, window) &&
+        !source.entries.some((entry) => entry.id === timer.id && entry.stop !== null) &&
+        (source.synchronizedAt === null ||
+          Date.parse(source.synchronizedAt) <= Date.parse(timer.endedAt)),
+    );
   const daySynchronized =
     !endedElsewhere &&
     source.synchronizedAt !== null &&

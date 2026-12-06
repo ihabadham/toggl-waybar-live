@@ -65,6 +65,7 @@ import {
 import type { ApiResult, RichTogglEntry, TogglApi } from "./toggl-api.js";
 import type { CoordinatorRequestScheduler } from "./toggl-request-scheduler.js";
 import {
+  type EndedWithoutStop,
   unavailableYesterdaySource,
   type YesterdaySource,
   yesterdayProjection,
@@ -224,6 +225,9 @@ export class ClientCoordinator {
   private lastToggleArrival: number | null = null;
   private monthRefreshRequested = true;
   private confirmedStopId: string | null = null;
+  // Timers that ended without a confirmed stop entry, so Yesterday does not
+  // claim a complete day before a read returns their final rows.
+  private endedWithoutStop: EndedWithoutStop[] = [];
   private monthRevision = 0;
   private monthState: MonthState;
   private readonly history: MonthHistory;
@@ -763,6 +767,7 @@ export class ClientCoordinator {
       source,
       enrich ? this.withOwnCachedDetails(this.state.current) : this.state.current,
       enrich ? this.projectDetails(source.entries) : ownDetailsOnly,
+      this.endedWithoutStop,
     );
   }
 
@@ -1076,7 +1081,18 @@ export class ClientCoordinator {
     // month that cached it running needs its next read.
     const endedId = this.state.current?.id;
     if (endedId !== undefined && nextState.current?.id !== endedId) {
-      if (this.confirmedStopId !== endedId) this.history.markEntryChanged(endedId);
+      if (this.confirmedStopId !== endedId) {
+        this.history.markEntryChanged(endedId);
+        const ended = this.state.current;
+        if (ended !== null) {
+          // Only timers that could still belong to yesterday matter.
+          const since = Date.parse(this.timestamp()) - 2 * 24 * 60 * 60 * 1_000;
+          this.endedWithoutStop = [
+            ...this.endedWithoutStop.filter((timer) => Date.parse(timer.start) >= since),
+            { id: ended.id, start: ended.start, endedAt: this.timestamp() },
+          ];
+        }
+      }
       this.confirmedStopId = null;
     }
     this.state = nextState;

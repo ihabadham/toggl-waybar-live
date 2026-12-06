@@ -7,6 +7,7 @@ import {
   type ClientCoordinatorOptions,
   type CoordinatorApi,
 } from "../src/coordinator.js";
+import { drawerView } from "../src/drawer-view.js";
 import type { ResumePreset } from "../src/presets.js";
 import { createState, fitsRuntimeState, setConnection } from "../src/state.js";
 import { type ApiResult, type RichTogglEntry, TogglApi } from "../src/toggl-api.js";
@@ -2327,6 +2328,54 @@ describe("client coordinator", () => {
     expect(instance.snapshot().history?.[0]).toMatchObject({
       key: "2026-07",
       availability: "stale",
+    });
+  });
+
+  it("does not call yesterday empty after its only timer ends without a stop entry", async () => {
+    let clock = new Date("2026-08-27T12:00:00Z");
+    const startedToday = entry({ id: "y-known", start: "2026-08-27T06:00:00Z" });
+    // Edited elsewhere to have started yesterday, learned only by a current read.
+    const movedToYesterday = { ...startedToday, start: "2026-08-26T20:00:00Z" };
+    const completed = {
+      ...movedToYesterday,
+      stop: "2026-08-27T12:00:00Z",
+      durationSeconds: 57_600,
+    };
+    let current: RichTogglEntry | null = startedToday;
+    let monthRows: RichTogglEntry[] = [startedToday];
+    const instance = coordinator(
+      api({
+        fetchToday: vi.fn(async () =>
+          success(monthRows.filter((row) => row.start >= "2026-08-26T21")),
+        ),
+        fetchMonth: vi.fn(async () => success(monthRows)),
+        fetchCurrent: vi.fn(async () => success(current)),
+        stopTimeEntry: vi.fn(async () => failure({ status: 409 })),
+      }),
+      { initialCurrent: startedToday, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    current = movedToYesterday;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      currentContributes: true,
+      entries: [{ id: "y-known", stop: null }],
+    });
+
+    current = null;
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+    expect(instance.snapshot().yesterday).toMatchObject({ daySynchronized: false });
+    expect(drawerView(instance.snapshot()).yesterday.confirmedEmpty).toBe(false);
+
+    // The next list read returns the completed row.
+    clock = new Date("2026-08-27T13:00:00Z");
+    monthRows = [completed];
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      daySynchronized: true,
+      completedSeconds: 57_600,
+      entries: [{ id: "y-known", stop: "2026-08-27T12:00:00Z" }],
     });
   });
 
