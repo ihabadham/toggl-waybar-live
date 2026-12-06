@@ -221,7 +221,10 @@ export class MonthHistory {
           // A capped list cannot take the edit, so its lower bound may no longer
           // hold; it shows as unsynchronized until the next read.
           month.availability = !replayed ? "ready" : month.partial ? "unavailable" : "stale";
-          month.synchronizedAt = this.options.now().toISOString();
+          // The read's start, not its return, bounds what it can have seen.
+          month.synchronizedAt = new Date(
+            month.attemptedAt ?? this.options.now().getTime(),
+          ).toISOString();
         }
       } catch {
         month.availability = this.failedAvailability(month);

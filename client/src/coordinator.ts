@@ -605,7 +605,8 @@ export class ClientCoordinator {
       this.monthState,
       month.data,
       monthWindow,
-      this.timestamp(),
+      // The read's start, not its return, bounds what it can have seen.
+      new Date(this.lastMonthAttemptAt ?? this.now().getTime()).toISOString(),
       month.data.length >= 1_000,
     );
     if (current.data !== null) {

@@ -1759,6 +1759,21 @@ describe("client coordinator", () => {
     });
   });
 
+  it("does not count a read that began before midnight as covering yesterday", async () => {
+    let clock = new Date("2026-08-26T20:59:00Z");
+    const fetchMonth = vi.fn(async () => {
+      clock = new Date("2026-08-26T21:01:00Z");
+      return success([]);
+    });
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-08-26",
+      daySynchronized: false,
+      availability: "stale",
+    });
+  });
+
   it("keeps a timer stopped after midnight on yesterday's timeline across a month boundary", async () => {
     const clock = new Date("2026-11-01T10:00:00Z");
     const running = entry({ id: "oct-late", start: "2026-10-31T20:00:00Z" });
