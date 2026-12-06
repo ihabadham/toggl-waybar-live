@@ -153,19 +153,39 @@ describe("historical months", () => {
   });
 
   it("keeps a read ready when it already holds the ended timer's final duration", async () => {
-    const h = harness();
-    h.setResult({
+    let resolve!: (value: ApiResult<RichTogglEntry[]>) => void;
+    let started!: () => void;
+    const start = new Promise<void>((r) => {
+      started = r;
+    });
+    const result = new Promise<ApiResult<RichTogglEntry[]>>((r) => {
+      resolve = r;
+    });
+    const history = new MonthHistory({
+      timezone: "Africa/Cairo",
+      now: () => new Date("2026-12-01T00:00:00Z"),
+      scheduler: new TogglRequestScheduler({ minimumStartIntervalMilliseconds: 0 }),
+      allowsRequest: () => true,
+      recordQuota: () => {},
+      publish: () => {},
+      fetchMonth: async () => {
+        started();
+        return result;
+      },
+    });
+    const pending = history.refresh();
+    await start;
+    history.markEntryChanged("8");
+    resolve({
       ok: true,
       data: [entry("8", "2026-11-30T20:00:00Z", 3_600)],
       quota: { remaining: 50, resetsInSeconds: 600 },
     });
-    const pending = h.history.refresh();
-    h.history.markEntryChanged("8");
     await pending;
-    expect(h.history.snapshot()[0]).toMatchObject({
-      availability: "ready",
-      completedSeconds: 3_600,
-    });
+    expect(history.snapshot()[0]).toMatchObject({ availability: "ready", completedSeconds: 3_600 });
+
+    history.markEntryChanged("8");
+    expect(history.snapshot()[0]).toMatchObject({ availability: "ready" });
   });
 
   it("keeps history to two reads an hour across a month rollover", async () => {
