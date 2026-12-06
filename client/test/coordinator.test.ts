@@ -2420,6 +2420,35 @@ describe("client coordinator", () => {
     });
   });
 
+  it("confirms an empty yesterday once a timer that ended without a stop entry is deleted", async () => {
+    const running = entry({ id: "y-deleted", start: "2026-08-26T20:00:00Z" });
+    let current: RichTogglEntry | null = null;
+    const instance = coordinator(
+      api({
+        fetchMonth: vi.fn(async () => success([])),
+        fetchCurrent: vi.fn(async () => success(current)),
+        stopTimeEntry: vi.fn(async () => failure({ status: 409 })),
+      }),
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    current = running;
+    await expect(instance.reconcile("current")).resolves.toBe("completed");
+    current = null;
+    await expect(instance.stop()).resolves.toMatchObject({ outcome: "stopped" });
+    expect(instance.snapshot().yesterday?.daySynchronized).toBe(false);
+
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      daySynchronized: true,
+      entryCount: 0,
+    });
+  });
+
   it("marks last month stale when a refresh finds its running timer gone", async () => {
     const running = entry({ id: "july-gone", start: "2026-07-31T10:00:00Z" });
     let currentRunning = true;

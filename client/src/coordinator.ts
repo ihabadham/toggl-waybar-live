@@ -503,6 +503,11 @@ export class ClientCoordinator {
 
   applyRelay(message: RelayMessage): void {
     this.history.applyRelay(message);
+    // A deleted timer has no final row to wait for.
+    if (message.type === "entry.changed" && message.change.action === "deleted") {
+      const deletedId = message.change.entry.id;
+      this.endedWithoutStop = this.endedWithoutStop.filter((timer) => timer.id !== deletedId);
+    }
     const window = this.window(this.now());
     if (message.type === "snapshot") {
       const cursor = relayCursor(message);
