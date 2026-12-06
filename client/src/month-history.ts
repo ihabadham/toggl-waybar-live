@@ -212,6 +212,13 @@ export class MonthHistory {
   // A stop confirmed by Toggl is authoritative, so it updates the month that
   // holds the entry without marking it stale; it also replays over a refresh
   // already in flight.
+  markEntryChanged(id: string): void {
+    for (const month of this.currentMonths()) {
+      if (!month.entries.has(id) || month.synchronizedAt === null) continue;
+      month.availability = month.partial ? "unavailable" : "stale";
+    }
+  }
+
   applyConfirmedEntry(entry: NormalizedEntry): void {
     const change = { action: "updated" as const, entry };
     for (const month of this.currentMonths()) {

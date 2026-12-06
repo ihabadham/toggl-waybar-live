@@ -261,6 +261,7 @@ total, but joins the average after it stops.
 
 Historical reads run in the background at most once per month per hour, through
 the same quota gate and scheduler as other reads. Expanding the drawer makes no
-network requests. A failed refresh keeps cached values with a stale cue; unavailable
+network requests. A failed refresh keeps cached values with a stale cue, except a capped month
+an edit invalidated, which keeps waiting for sync; unavailable
 months display a dash. Lists reaching the 1,000-entry limit display partial totals
 and omit the average, because incomplete data cannot establish a complete average.
