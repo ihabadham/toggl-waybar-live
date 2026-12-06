@@ -158,18 +158,22 @@ Eww drawer consumes the watch projection and invokes the same CLI; it performs
 no network requests and receives no token.
 
 The drawer projection contains the current activity, Quick Resume rows, a
-bounded newest-first Today timeline, compact current-week and current-month
-aggregates, and aggregates for the two previous completed months.
+bounded newest-first Today timeline, a bounded Yesterday timeline from cached
+entries, compact current-week and current-month aggregates, and aggregates for
+the two previous completed months.
 One local one-second tick advances the current duration, Today total, running
-Today row, and eligible week and month totals together. The tick reuses the
+Today or Yesterday row, Yesterday's total, and eligible week and month totals
+together. The tick reuses the
 latest watch snapshot; it does not create another socket subscription,
 configuration read, or Toggl request.
 
 Today history is capped at 50 rows and trimmed further when needed to keep the
 projected snapshot at or below 48 KiB inside the protocol's 64 KiB frame limit.
 The projection reports the total row count and how many earlier rows were
-omitted, so truncation is visible rather than silent. The drawer receives only
-the week, month, and previous-month aggregates, not their entry rows.
+omitted, so truncation is visible rather than silent. Yesterday's rows, capped
+at 30, share that budget after Today's rows, except that a timer still running
+from yesterday is kept first. The drawer receives only the week, month, and
+previous-month aggregates, not their entry rows.
 
 ## Toggl integration
 
