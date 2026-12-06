@@ -1,6 +1,7 @@
 import type { RelayMessage } from "@toggl-waybar-live/shared";
 import { describe, expect, it, vi } from "vitest";
-
+import { controlFrameBytes } from "../src/control-protocol.js";
+import { maximumProjectedControlSnapshotBytes } from "../src/control-snapshot.js";
 import {
   ClientCoordinator,
   type ClientCoordinatorOptions,
@@ -1537,6 +1538,81 @@ describe("client coordinator", () => {
       runningContributesToToday: false,
       runningContributesToYesterday: true,
       todayTrackedSeconds: 0,
+      yesterdayTrackedSeconds: 7_200 + 16 * 3_600,
+    });
+  });
+
+  it("moves a running timer from Today to Yesterday in a snapshot taken just after midnight", async () => {
+    let clock = new Date("2026-08-26T20:30:00Z");
+    const earlier = entry({
+      id: "y-earlier",
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const running = entry({ id: "y-running", start: "2026-08-26T20:00:00Z" });
+    const instance = coordinator(
+      api({
+        fetchToday: vi.fn(async () => success([earlier, running])),
+        fetchMonth: vi.fn(async () => success([earlier])),
+        fetchCurrent: vi.fn(async () => success(running)),
+      }),
+      { initialCurrent: running, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    // Local midnight passes before the daemon's next day update.
+    clock = new Date("2026-08-26T21:30:00Z");
+    const snapshot = instance.snapshot();
+    expect(snapshot).toMatchObject({
+      completedTodaySeconds: 0,
+      currentContributesToToday: false,
+      todayEntries: [],
+      yesterday: { key: "2026-08-26", currentContributes: true, completedSeconds: 7_200 },
+    });
+    expect(instance.rendererState()).toMatchObject({
+      runningContributesToToday: false,
+      runningContributesToYesterday: true,
+      todayTrackedSeconds: 0,
+    });
+  });
+
+  it("keeps Waybar on yesterday's total when the control frame has no room for Yesterday", async () => {
+    const earlier = entry({
+      id: "y-earlier",
+      start: "2026-08-26T06:00:00Z",
+      stop: "2026-08-26T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    const build = (description: string) => {
+      const running = entry({ id: "y-running", description, start: "2026-08-26T20:00:00Z" });
+      return coordinator(
+        api({
+          fetchMonth: vi.fn(async () => success([earlier])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+    };
+    const frameWithoutYesterday = async (length: number) => {
+      const probe = build("y".repeat(length));
+      await expect(probe.reconcile("full")).resolves.toBe("completed");
+      const { yesterday: _yesterday, ...rest } = probe.snapshot();
+      return controlFrameBytes(rest);
+    };
+    // The description appears in more than one place, so measure its cost per
+    // character and leave the frame a few bytes short of room for Yesterday.
+    const base = await frameWithoutYesterday(1);
+    const perCharacter = ((await frameWithoutYesterday(1_001)) - base) / 1_000;
+    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 40) / perCharacter);
+    const instance = build("y".repeat(1 + padding));
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    const snapshot = instance.snapshot();
+    expect(snapshot.yesterday).toBeUndefined();
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+    expect(instance.rendererState()).toMatchObject({
+      runningContributesToYesterday: true,
       yesterdayTrackedSeconds: 7_200 + 16 * 3_600,
     });
   });

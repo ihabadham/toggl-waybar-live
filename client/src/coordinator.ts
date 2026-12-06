@@ -5,6 +5,7 @@ import type {
   ControlErrorCode,
   ControlRequest,
   ControlSnapshot,
+  ControlYesterdayProjection,
 } from "./control-protocol.js";
 import {
   boundedControlSnapshot,
@@ -228,22 +229,33 @@ export class ClientCoordinator {
   }
 
   snapshot(): ControlSnapshot {
-    return this.snapshotAt(this.timestamp());
+    return this.viewAt(this.timestamp()).snapshot;
   }
 
-  private snapshotAt(generatedAt: string): ControlSnapshot {
-    const current = this.state.current;
+  // Today and Yesterday must agree on the day boundary. A snapshot taken after
+  // midnight but before the daemon advances its day uses the new day for both.
+  private stateAt(generatedAt: string): ClientState {
+    return advanceClientDay(this.state, this.window(new Date(generatedAt)));
+  }
+
+  // The renderer reads Yesterday from the unpacked projection, so trimming
+  // the control frame to its size limit never changes Waybar's total.
+  private viewAt(generatedAt: string): {
+    snapshot: ControlSnapshot;
+    yesterday: ControlYesterdayProjection;
+  } {
+    const state = this.stateAt(generatedAt);
+    const current = state.current;
     const monthWindow = this.periodWindow(generatedAt);
     const yesterday = this.yesterdayAt(generatedAt, monthWindow);
     const projects = this.projectDetails();
     const base: ControlSnapshotBase = {
       version: 1,
       type: "snapshot",
-      status:
-        this.state.connection === "offline" ? "offline" : current === null ? "idle" : "running",
-      connection: this.state.connection,
+      status: state.connection === "offline" ? "offline" : current === null ? "idle" : "running",
+      connection: state.connection,
       confidence: this.confidence,
-      pending: this.state.pending,
+      pending: state.pending,
       current:
         current === null
           ? null
@@ -258,8 +270,8 @@ export class ClientCoordinator {
               taskName: current.taskName,
             },
       timezone: this.options.timezone,
-      completedTodaySeconds: completedSeconds(this.state.entries),
-      currentContributesToToday: this.state.currentContributesToToday,
+      completedTodaySeconds: completedSeconds(state.entries),
+      currentContributesToToday: state.currentContributesToToday,
       history: this.history.snapshot(),
       yesterday,
       month: {
@@ -285,40 +297,44 @@ export class ClientCoordinator {
       },
       presets: [...this.presets],
       generatedAt,
-      lastSynchronizedAt: this.state.lastSynchronizedAt,
+      lastSynchronizedAt: state.lastSynchronizedAt,
       error: this.error,
     };
-    return boundedControlSnapshot(base, chronologicalTodayEntries(this.state));
+    return {
+      snapshot: boundedControlSnapshot(base, chronologicalTodayEntries(state)),
+      yesterday,
+    };
   }
 
   rendererState(): RendererState {
     const generatedAt = this.timestamp();
-    return this.rendererStateFrom(this.snapshotAt(generatedAt), generatedAt);
+    return this.rendererStateFrom(this.viewAt(generatedAt), generatedAt);
   }
 
   // Waybar shows the running timer's project and, while a timer started
   // yesterday keeps running, yesterday's total in place of today's.
-  private rendererStateFrom(snapshot: ControlSnapshot, generatedAt: string): RendererState {
-    const current = this.state.current;
+  private rendererStateFrom(
+    { snapshot, yesterday }: { snapshot: ControlSnapshot; yesterday: ControlYesterdayProjection },
+    generatedAt: string,
+  ): RendererState {
+    const viewed = this.stateAt(generatedAt);
+    const current = viewed.current;
     const state =
       current === null || snapshot.current === null
-        ? this.state
+        ? viewed
         : {
-            ...this.state,
+            ...viewed,
             current: {
               ...current,
               projectColor: snapshot.current.projectColor,
               projectName: snapshot.current.projectName,
             },
           };
-    const yesterday = snapshot.yesterday;
     return toRendererState(
       state,
       generatedAt,
       // A capped day's total is not shown, so Waybar keeps today's total.
-      yesterday?.currentContributes &&
-        yesterday.availability !== "unavailable" &&
-        !yesterday.partial
+      yesterday.currentContributes && yesterday.availability !== "unavailable" && !yesterday.partial
         ? yesterday.completedSeconds
         : null,
     );
@@ -961,8 +977,9 @@ export class ClientCoordinator {
       this.error = updates.error;
     }
     const generatedAt = this.timestamp();
-    const snapshot = this.snapshotAt(generatedAt);
-    const renderer = this.rendererStateFrom(snapshot, generatedAt);
+    const view = this.viewAt(generatedAt);
+    const snapshot = view.snapshot;
+    const renderer = this.rendererStateFrom(view, generatedAt);
     try {
       this.options.publish?.(snapshot, renderer);
     } catch (error) {
