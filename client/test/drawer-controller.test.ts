@@ -727,20 +727,27 @@ describe("Eww source assets", () => {
     expect(glance).toContain('text "THIS WEEK"');
     expect(glance).toContain("toggl_view.week.value");
 
+    const lowerScroll = sourceSection(yuck, "(defwidget lower-scroll", "(defwidget toggl-panel");
     const currentIndex = panel.indexOf("(current-summary)");
     const controlsIndex = panel.indexOf("(primary-controls)");
-    const scrollIndex = panel.indexOf("(scroll");
-    const quickResumeIndex = panel.indexOf("(quick-resume)");
-    const glanceIndex = panel.indexOf("(glance-and-history)");
-    expect([currentIndex, controlsIndex, scrollIndex, quickResumeIndex, glanceIndex]).not.toContain(
-      -1,
-    );
+    const lowerIndex = panel.indexOf("(lower-scroll");
+    const scrollIndex = lowerScroll.indexOf("(scroll");
+    const quickResumeIndex = lowerScroll.indexOf("(quick-resume)");
+    const glanceIndex = lowerScroll.indexOf("(glance-and-history)");
+    expect([
+      currentIndex,
+      controlsIndex,
+      lowerIndex,
+      scrollIndex,
+      quickResumeIndex,
+      glanceIndex,
+    ]).not.toContain(-1);
     expect(currentIndex).toBeLessThan(controlsIndex);
-    expect(controlsIndex).toBeLessThan(scrollIndex);
+    expect(controlsIndex).toBeLessThan(lowerIndex);
     expect(scrollIndex).toBeLessThan(quickResumeIndex);
     expect(quickResumeIndex).toBeLessThan(glanceIndex);
-    expect(panel).toContain(":vscroll true");
-    expect(panel).toContain(":hscroll false");
+    expect(lowerScroll).toContain(":vscroll true");
+    expect(lowerScroll).toContain(":hscroll false");
 
     expect(glance).toContain(':class "today-toggle"');
     expect(glance).toContain(':text "TODAY"');
@@ -768,14 +775,25 @@ describe("Eww source assets", () => {
     expect(glance).toContain("toggl_view.month.cue");
   });
 
-  it("folds Quick Resume away while a section is open so the section comes into view", async () => {
+  it("brings an opened section into view by folding Quick Resume and restarting the scroll", async () => {
     const yuck = await readFile(join(repositoryDirectory, "eww", "eww.yuck"), "utf8");
+    const lowerScroll = sourceSection(yuck, "(defwidget lower-scroll", "(defwidget toggl-panel");
     const panel = sourceSection(yuck, "(defwidget toggl-panel", "(defwindow toggl-drawer");
 
-    expect(panel).toMatch(
-      /\(revealer\s+:reveal \{!\(today_expanded \|\| yesterday_expanded \|\| month_history_expanded\)\}\s+:transition "slideup"\s+:duration "150ms"\s+\(quick-resume\)\)/,
+    // Quick Resume folds away above the cards while a section is open.
+    expect(lowerScroll).toMatch(
+      /\(revealer\s+:reveal \{!section-open\}\s+:transition "slideup"\s+:duration "150ms"\s+\(quick-resume\)\)/,
     );
-    expect(panel.indexOf("(quick-resume)")).toBeLessThan(panel.indexOf("(glance-and-history)"));
+    expect(lowerScroll.indexOf("(quick-resume)")).toBeLessThan(
+      lowerScroll.indexOf("(glance-and-history)"),
+    );
+    // Eww cannot set a scroll position, so the scroll area is rebuilt, and
+    // starts at the top, whenever a section opens or the last one closes.
+    expect(panel).toContain("(literal");
+    expect(panel).toMatch(
+      /:content \{today_expanded \|\| yesterday_expanded \|\| month_history_expanded\s+\? "\(lower-scroll :section-open true\)"\s+: "\(lower-scroll :section-open false\)"\}/,
+    );
+    expect(panel).not.toContain("(scroll");
   });
 
   it("keeps dynamic rows local and every user-provided label fully visible", async () => {

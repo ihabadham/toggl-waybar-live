@@ -457,6 +457,24 @@
             :show-truncated false
             :text {toggl_view.yesterday.entriesOmittedLabel}))))))
 
+(defwidget lower-scroll [section-open]
+  (scroll
+    :class "lower-scroll"
+    :hexpand true
+    :vexpand true
+    :hscroll false
+    :vscroll true
+    (box
+      :class "lower-content"
+      :orientation "vertical"
+      :space-evenly false
+      (revealer
+        :reveal {!section-open}
+        :transition "slideup"
+        :duration "150ms"
+        (quick-resume))
+      (glance-and-history))))
+
 (defwidget toggl-panel []
   (box
     :class "toggl-panel"
@@ -471,25 +489,17 @@
       (connection-status))
     (current-summary)
     (primary-controls)
-    (scroll
-      :class "lower-scroll"
+    ; Eww cannot set a scroll position. Rebuilding the scroll area whenever a
+    ; section opens or the last one closes starts it at the top, where Quick
+    ; Resume is folded away and the cards lead into the opened section. Eww
+    ; logs "widget got deallocated" for the replaced area at each rebuild;
+    ; it does not recur while the drawer stays open and nothing leaks.
+    (literal
       :hexpand true
       :vexpand true
-      :hscroll false
-      :vscroll true
-      (box
-        :class "lower-content"
-        :orientation "vertical"
-        :space-evenly false
-        ; Eww cannot set a scroll position, so an opened section is brought
-        ; into view by folding Quick Resume away above it; the shorter content
-        ; pulls the scroll position up, as closing a section already does.
-        (revealer
-          :reveal {!(today_expanded || yesterday_expanded || month_history_expanded)}
-          :transition "slideup"
-          :duration "150ms"
-          (quick-resume))
-        (glance-and-history)))))
+      :content {today_expanded || yesterday_expanded || month_history_expanded
+        ? "(lower-scroll :section-open true)"
+        : "(lower-scroll :section-open false)"})))
 
 (defwindow toggl-drawer
   :geometry (geometry
