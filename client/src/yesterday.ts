@@ -157,5 +157,7 @@ export function yesterdayProjection(
     entries,
     entriesOmitted: ordered.length - entries.length,
     synchronizedAt: source.synchronizedAt,
+    daySynchronized:
+      source.synchronizedAt !== null && Date.parse(source.synchronizedAt) >= Date.parse(window.end),
   };
 }

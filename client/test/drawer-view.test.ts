@@ -557,8 +557,13 @@ describe("yesterday view", () => {
       entries: [],
       entriesOmitted: 0,
       synchronizedAt: "2026-08-27T09:00:00Z",
+      daySynchronized: true,
     };
     expect(drawerView(snapshot({ yesterday: empty })).yesterday.confirmedEmpty).toBe(true);
+    expect(
+      drawerView(snapshot({ yesterday: { ...empty, daySynchronized: false } })).yesterday
+        .confirmedEmpty,
+    ).toBe(false);
     expect(
       drawerView(snapshot({ yesterday: { ...empty, partial: true } })).yesterday.confirmedEmpty,
     ).toBe(false);

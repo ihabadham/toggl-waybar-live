@@ -129,6 +129,8 @@ export const controlYesterdayProjectionSchema = z
     entries: z.array(controlTodayEntrySchema).max(maximumYesterdayEntries),
     entriesOmitted: z.number().int().nonnegative(),
     synchronizedAt: rfc3339Schema.nullable(),
+    // True when the source was read after yesterday ended.
+    daySynchronized: z.boolean().optional(),
   })
   .refine(
     (yesterday) => yesterday.entries.length + yesterday.entriesOmitted === yesterday.entryCount,

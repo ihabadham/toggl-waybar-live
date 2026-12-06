@@ -249,8 +249,12 @@ function yesterdayView(
     // A capped list can carry relay edits that make any bound unreliable, so a
     // capped day shows no total, only its partial cue.
     value: yesterday.partial ? "—" : period.value,
+    // Only a read taken after the day ended can show it had no entries.
     confirmedEmpty:
-      yesterday.entryCount === 0 && !yesterday.partial && yesterday.availability === "ready",
+      yesterday.entryCount === 0 &&
+      !yesterday.partial &&
+      yesterday.availability === "ready" &&
+      yesterday.daySynchronized === true,
     entryCountLabel: entryCountLabel(yesterday.entryCount),
     entries: yesterday.entries.map((entry) => timelineRow(entry, currentElapsed, timeFormatter)),
     entriesOmittedLabel: omittedEntriesLabel(yesterday.entriesOmitted, "more"),
