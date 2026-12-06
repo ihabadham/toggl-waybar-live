@@ -49,7 +49,9 @@ Yesterday's total comes from the current-period cache, or from last month's
 history on a month's first day, so the bar keeps today's total until one of
 them has synchronized. A complete cache is preferred over one capped at the
 1,000-entry limit; when only a capped cache covers yesterday, no total is shown
-and the bar keeps today's total.
+and the bar keeps today's total. Until a read taken after midnight covers the whole
+day, the drawer marks yesterday stale; the bar keeps showing the running total,
+which relay updates keep current.
 
 The tooltip contains the untruncated description, project, start time, today's
 total, last synchronization time, and connection state. A stale running timer

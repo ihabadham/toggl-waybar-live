@@ -269,9 +269,8 @@ describe("yesterday projection", () => {
 
   it("marks the day synchronized only when the source was read after it ended", () => {
     expect(
-      yesterdayProjection(window, source([], { synchronizedAt: "2026-08-26T20:45:00Z" }), null)
-        .daySynchronized,
-    ).toBe(false);
+      yesterdayProjection(window, source([], { synchronizedAt: "2026-08-26T20:45:00Z" }), null),
+    ).toMatchObject({ daySynchronized: false, availability: "stale" });
     expect(
       yesterdayProjection(window, source([], { synchronizedAt: "2026-08-26T21:00:00Z" }), null)
         .daySynchronized,

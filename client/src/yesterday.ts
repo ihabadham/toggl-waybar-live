@@ -147,8 +147,13 @@ export function yesterdayProjection(
       .slice(0, maximumYesterdayEntries - running.length),
   ]);
   const entries = ordered.filter((row) => listed.has(row));
+  const daySynchronized =
+    source.synchronizedAt !== null && Date.parse(source.synchronizedAt) >= Date.parse(window.end);
   return {
-    availability: source.availability,
+    // A read from before yesterday ended may miss its last entries, so it is
+    // shown stale until a later read covers the whole day.
+    availability:
+      source.availability === "ready" && !daySynchronized ? "stale" : source.availability,
     partial: source.partial,
     key: window.dayKey,
     completedSeconds,
@@ -157,7 +162,6 @@ export function yesterdayProjection(
     entries,
     entriesOmitted: ordered.length - entries.length,
     synchronizedAt: source.synchronizedAt,
-    daySynchronized:
-      source.synchronizedAt !== null && Date.parse(source.synchronizedAt) >= Date.parse(window.end),
+    daySynchronized,
   };
 }
