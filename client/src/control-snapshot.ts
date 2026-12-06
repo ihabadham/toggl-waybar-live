@@ -138,5 +138,15 @@ export function boundedControlSnapshot(
     yesterdayRows.push(row);
     snapshot = candidate;
   }
-  return snapshot;
+  // The running row was reserved first; list the kept rows newest first.
+  const keep = new Set(snapshot.yesterday?.entries ?? []);
+  return snapshot.yesterday === undefined
+    ? snapshot
+    : {
+        ...snapshot,
+        yesterday: {
+          ...snapshot.yesterday,
+          entries: yesterday.entries.filter((row) => keep.has(row)),
+        },
+      };
 }
