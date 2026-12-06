@@ -240,7 +240,8 @@ function yesterdayView(
       entries: (yesterday?.entries ?? []).map((entry) =>
         timelineRow(entry, currentElapsed, timeFormatter),
       ),
-      entriesOmittedLabel: "",
+      // A running row left out for size is still acknowledged.
+      entriesOmittedLabel: omittedEntriesLabel(yesterday?.entriesOmitted ?? 0, "more"),
     };
   }
   const period = periodView(yesterday, currentElapsed);

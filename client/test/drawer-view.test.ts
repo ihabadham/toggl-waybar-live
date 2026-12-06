@@ -577,6 +577,26 @@ describe("yesterday view", () => {
     ).toBe(false);
   });
 
+  it("acknowledges a running row left out while Yesterday is unavailable", () => {
+    const view = drawerView(
+      snapshot({
+        yesterday: {
+          availability: "unavailable",
+          partial: false,
+          key: "2026-08-26",
+          completedSeconds: 0,
+          currentContributes: true,
+          entryCount: 1,
+          entries: [],
+          entriesOmitted: 1,
+          synchronizedAt: null,
+        },
+      }),
+    ).yesterday;
+    expect(view.entryCountLabel).toBe("Waiting for sync");
+    expect(view.entriesOmittedLabel).not.toBe("");
+  });
+
   it("waits for data from older daemons and before the first sync", () => {
     const pending = {
       availability: "unavailable",
