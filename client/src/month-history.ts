@@ -183,7 +183,7 @@ export class MonthHistory {
           // month they touched stays stale until its next hourly read.
           month.partial = result.data.length >= 1_000;
           // A capped list is a lower bound; replaying an older, longer edit could
-          // lift it above the real total, so capped months only turn stale.
+          // lift it above the real total, so capped months skip the replay.
           let replayed = false;
           for (const change of month.pendingChanges ?? []) {
             replayed ||= this.affectsTotals(month, change);
