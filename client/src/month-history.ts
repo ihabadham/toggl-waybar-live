@@ -59,6 +59,12 @@ interface MonthHistoryOptions {
   publish: () => void;
 }
 
+// REST and webhook payloads spell the same instant differently, such as with
+// or without milliseconds.
+function sameInstant(left: string | null, right: string | null): boolean {
+  return left === null || right === null ? left === right : Date.parse(left) === Date.parse(right);
+}
+
 export class MonthHistory {
   private readonly months = new Map<string, CachedMonth>();
   private refreshing: Promise<void> | null = null;
@@ -249,8 +255,8 @@ export class MonthHistory {
     if (change.action === "deleted") return existing !== undefined;
     if (
       existing !== undefined &&
-      existing.start === change.entry.start &&
-      existing.stop === change.entry.stop &&
+      sameInstant(existing.start, change.entry.start) &&
+      sameInstant(existing.stop, change.entry.stop) &&
       existing.durationSeconds === change.entry.durationSeconds
     ) {
       return false;
