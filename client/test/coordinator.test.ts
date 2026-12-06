@@ -8,7 +8,7 @@ import {
   type CoordinatorApi,
 } from "../src/coordinator.js";
 import type { ResumePreset } from "../src/presets.js";
-import { createState, setConnection } from "../src/state.js";
+import { createState, fitsRuntimeState, setConnection } from "../src/state.js";
 import { type ApiResult, type RichTogglEntry, TogglApi } from "../src/toggl-api.js";
 import {
   type CoordinatorRequestScheduler,
@@ -1660,6 +1660,48 @@ describe("client coordinator", () => {
     const snapshot = instance.snapshot();
     expect(snapshot.current).toMatchObject({ id: "y-running", projectName: null });
     expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+  });
+
+  it("drops a borrowed project name that would make Waybar's file unreadable", async () => {
+    // An entry today names the project; the timer, started yesterday and
+    // reported only by the relay, is not among the presets, so its
+    // description appears once in the drawer snapshot but twice in Waybar's file.
+    const named = entry({
+      id: "t-named",
+      projectName: "P".repeat(200),
+      start: "2026-08-27T06:00:00Z",
+      stop: "2026-08-27T07:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const started = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(api(), { initialCurrent: running });
+      instance.applyRelay(changed(named, "created"));
+      return instance;
+    };
+    const plainBytes = async (length: number) =>
+      Buffer.byteLength(
+        JSON.stringify({
+          ...(await started("y".repeat(length))).rendererState(),
+          projectName: null,
+        }),
+        "utf8",
+      );
+    const base = await plainBytes(1);
+    const perCharacter = ((await plainBytes(1_001)) - base) / 1_000;
+    // Leave room for the timer's own details but not for the borrowed name.
+    const padding = Math.floor((64 * 1_024 - base - 100) / perCharacter);
+    const instance = await started("y".repeat(1 + padding));
+
+    expect(instance.snapshot().current?.projectName).toHaveLength(200);
+    const renderer = instance.rendererState();
+    expect(renderer.projectName).toBeNull();
+    expect(fitsRuntimeState(renderer)).toBe(true);
   });
 
   it("updates last month's history when a timer that started then is stopped", async () => {

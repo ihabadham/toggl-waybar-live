@@ -2,9 +2,7 @@ import { z } from "zod";
 
 import { readPrivateJson, writePrivateJson } from "./private-json-file.js";
 import { runtimePaths } from "./runtime-path.js";
-import type { RendererState } from "./state.js";
-
-const maximumStateBytes = 64 * 1_024;
+import { maximumRuntimeStateBytes, type RendererState } from "./state.js";
 
 const rendererStateSchema = z.strictObject({
   status: z.enum(["running", "idle", "offline"]),
@@ -35,7 +33,7 @@ export async function publishRuntimeState(path: string, state: RendererState): P
 }
 
 export async function readRuntimeState(path: string): Promise<RendererState | null> {
-  return readPrivateJson(path, { maximumBytes: maximumStateBytes }, (value) =>
+  return readPrivateJson(path, { maximumBytes: maximumRuntimeStateBytes }, (value) =>
     rendererStateSchema.parse(value),
   );
 }

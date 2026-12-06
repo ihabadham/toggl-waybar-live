@@ -53,6 +53,7 @@ import {
   type ClientState,
   completedSeconds,
   createState,
+  fitsRuntimeState,
   type RendererState,
   replaceReconciledEntries,
   setConnection,
@@ -350,14 +351,17 @@ export class ClientCoordinator {
               projectName: snapshot.current.projectName,
             },
           };
-    return toRendererState(
-      state,
-      generatedAt,
-      // A capped day's total is not shown, so Waybar keeps today's total.
+    // A capped day's total is not shown, so Waybar keeps today's total.
+    const yesterdaySeconds =
       yesterday.currentContributes && yesterday.availability !== "unavailable" && !yesterday.partial
         ? yesterday.completedSeconds
-        : null,
-    );
+        : null;
+    const renderer = toRendererState(state, generatedAt, yesterdaySeconds);
+    // Borrowed project details must never make Waybar's file unreadable; when
+    // they would, the timer keeps only the details it carries itself.
+    return state === viewed || fitsRuntimeState(renderer)
+      ? renderer
+      : toRendererState(viewed, generatedAt, yesterdaySeconds);
   }
 
   subscribe(subscriber: Subscriber): () => void {

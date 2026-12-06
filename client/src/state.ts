@@ -364,6 +364,13 @@ export function completedSeconds(entries: ReadonlyMap<string, NormalizedEntry>):
   return total;
 }
 
+export const maximumRuntimeStateBytes = 64 * 1_024;
+
+// Whether a renderer can read this state back; the reader rejects larger files.
+export function fitsRuntimeState(state: RendererState): boolean {
+  return Buffer.byteLength(JSON.stringify(state), "utf8") <= maximumRuntimeStateBytes;
+}
+
 export function toRendererState(
   state: ClientState,
   generatedAt: string,
