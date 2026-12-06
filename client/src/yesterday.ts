@@ -1,4 +1,5 @@
 import type { NormalizedEntry } from "@toggl-waybar-live/shared";
+import { DateTime } from "luxon";
 
 import {
   type ControlTodayEntry,
@@ -6,7 +7,8 @@ import {
   maximumYesterdayEntries,
 } from "./control-protocol.js";
 import { compareEntryIds } from "./control-snapshot.js";
-import { type DayWindow, dayWindowAt, instantBelongsToDay } from "./day-window.js";
+import { type DayWindow, instantBelongsToDay } from "./day-window.js";
+import { firstInstantOfDay } from "./month-window.js";
 import type { ProjectColor } from "./project-color.js";
 import { fetchedDetails, type ProjectDetails, projectDetailsFrom } from "./project-details.js";
 
@@ -37,8 +39,24 @@ export const unavailableYesterdaySource: YesterdaySource = {
 // Yesterday ends where today starts. Deriving the end from yesterday's start
 // would overlap today when a DST jump skips local midnight.
 export function yesterdayWindowAt(instant: string | Date, timezone: string): DayWindow {
-  const today = dayWindowAt(instant, timezone);
-  return { ...dayWindowAt(new Date(Date.parse(today.start) - 1), timezone), end: today.start };
+  const local =
+    instant instanceof Date
+      ? DateTime.fromJSDate(instant, { zone: timezone })
+      : DateTime.fromISO(instant, { setZone: true }).setZone(timezone);
+  if (!local.isValid) {
+    throw new Error("Cannot derive yesterday from the supplied instant and timezone");
+  }
+  // Both boundaries are the first instant of their local day, so a repeated
+  // midnight cannot shift yesterday into today.
+  const start = firstInstantOfDay(local.minus({ days: 1 }));
+  const end = firstInstantOfDay(local);
+  const dayKey = start.toISODate();
+  const startUtc = start.toUTC().toISO();
+  const endUtc = end.toUTC().toISO();
+  if (dayKey === null || startUtc === null || endUtc === null) {
+    throw new Error("Cannot serialize yesterday's boundaries");
+  }
+  return { dayKey, start: startUtc, end: endUtc };
 }
 
 function completedDuration(entry: NormalizedEntry): number {

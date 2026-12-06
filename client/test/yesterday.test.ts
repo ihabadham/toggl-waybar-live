@@ -67,6 +67,15 @@ describe("yesterday window across a skipped midnight", () => {
   });
 });
 
+describe("yesterday window across a repeated midnight", () => {
+  it("keeps the previous calendar day when local midnight repeats", () => {
+    expect(yesterdayWindowAt("2026-10-25T12:00:00Z", "Atlantic/Azores")).toMatchObject({
+      dayKey: "2026-10-24",
+      end: "2026-10-25T00:00:00.000Z",
+    });
+  });
+});
+
 describe("yesterday projection", () => {
   it("totals completed entries that started yesterday, newest first", () => {
     const projection = yesterdayProjection(
