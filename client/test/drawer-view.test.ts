@@ -485,7 +485,7 @@ describe("yesterday view", () => {
       cue: "",
       confirmedEmpty: false,
       entryCountLabel: "32 entries",
-      entriesOmittedLabel: "31 earlier entries not shown",
+      entriesOmittedLabel: "31 more entries not shown",
       entries: [
         {
           id: "90",
@@ -501,7 +501,7 @@ describe("yesterday view", () => {
     });
   });
 
-  it("adds a timer still running from yesterday and marks partial stale data", () => {
+  it("adds a timer still running from yesterday and withholds a capped total", () => {
     const view = drawerView(
       snapshot({
         current: {
@@ -539,7 +539,7 @@ describe("yesterday view", () => {
     );
 
     expect(view.yesterday).toMatchObject({
-      value: "≥ 3h 30m",
+      value: "—",
       cue: "partial · stale",
       entryCountLabel: "1 entry",
       entries: [{ range: "23:00 – Now", duration: "01:00:00", running: true }],
@@ -564,6 +564,10 @@ describe("yesterday view", () => {
     ).toBe(false);
     expect(
       drawerView(snapshot({ yesterday: { ...empty, entryCount: 3, entriesOmitted: 3 } })).yesterday
+        .confirmedEmpty,
+    ).toBe(false);
+    expect(
+      drawerView(snapshot({ yesterday: { ...empty, availability: "stale" } })).yesterday
         .confirmedEmpty,
     ).toBe(false);
   });

@@ -198,11 +198,11 @@ function historyView(history: ControlMonthProjection[]): DrawerHistoryMonth[] {
   }));
 }
 
-function omittedEntriesLabel(count: number): string {
+function omittedEntriesLabel(count: number, which = "earlier"): string {
   if (count === 0) {
     return "";
   }
-  return `${count} earlier ${count === 1 ? "entry" : "entries"} not shown`;
+  return `${count} ${which} ${count === 1 ? "entry" : "entries"} not shown`;
 }
 
 function entryCountLabel(count: number): string {
@@ -243,12 +243,17 @@ function yesterdayView(
       entriesOmittedLabel: "",
     };
   }
+  const period = periodView(yesterday, currentElapsed);
   return {
-    ...periodView(yesterday, currentElapsed),
-    confirmedEmpty: yesterday.entryCount === 0 && !yesterday.partial,
+    ...period,
+    // A capped list can carry relay edits that make any bound unreliable, so a
+    // capped day shows no total, only its partial cue.
+    value: yesterday.partial ? "—" : period.value,
+    confirmedEmpty:
+      yesterday.entryCount === 0 && !yesterday.partial && yesterday.availability === "ready",
     entryCountLabel: entryCountLabel(yesterday.entryCount),
     entries: yesterday.entries.map((entry) => timelineRow(entry, currentElapsed, timeFormatter)),
-    entriesOmittedLabel: omittedEntriesLabel(yesterday.entriesOmitted),
+    entriesOmittedLabel: omittedEntriesLabel(yesterday.entriesOmitted, "more"),
   };
 }
 
