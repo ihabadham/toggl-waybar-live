@@ -72,12 +72,10 @@ export function boundedControlSnapshot(
   if (snapshot.yesterday !== undefined && controlFrameBytes(snapshot) > maximumBytes) {
     return packedControlSnapshot(withoutYesterday, entries, maximumBytes);
   }
-  // An unavailable Yesterday that lists no rows shows the same waiting state
-  // as no Yesterday at all, so it must not take room from Today's rows.
-  if (
-    snapshot.yesterday?.availability === "unavailable" &&
-    snapshot.yesterday.entries.length === 0
-  ) {
+  // An unavailable Yesterday with no rows at all shows the same waiting state
+  // as no Yesterday, so it must not take room from Today's rows. One whose
+  // running row was left out for size still carries that omission.
+  if (snapshot.yesterday?.availability === "unavailable" && snapshot.yesterday.entryCount === 0) {
     const without = packedControlSnapshot(withoutYesterday, entries, maximumBytes);
     if (without.todayEntries.length > snapshot.todayEntries.length) return without;
   }

@@ -277,4 +277,29 @@ describe("bounded control snapshots", () => {
     expect(snapshot.yesterday).toBeUndefined();
     expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(budget);
   });
+  it("keeps an unavailable Yesterday whose running row was left out for size", () => {
+    const { workspaceId: _w, userId: _u, ...today } = entry("8100", "2026-08-27T10:00:00Z");
+    const {
+      workspaceId: _w2,
+      userId: _u2,
+      ...huge
+    } = entry("8101", "2026-08-26T20:00:00Z", "x".repeat(60_000));
+    const yesterday = {
+      availability: "unavailable" as const,
+      partial: false,
+      key: "2026-08-26",
+      completedSeconds: 0,
+      currentContributes: true,
+      entryCount: 1,
+      entries: [{ ...huge, stop: null, durationSeconds: null }],
+      entriesOmitted: 0,
+      synchronizedAt: null,
+    };
+    const withRow = boundedControlSnapshot(base(), [today]);
+    const budget = controlFrameBytes(withRow) + 8;
+    const snapshot = boundedControlSnapshot(base({ yesterday }), [today], budget);
+
+    expect(snapshot.yesterday).toMatchObject({ entries: [], entryCount: 1, entriesOmitted: 1 });
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(budget);
+  });
 });
