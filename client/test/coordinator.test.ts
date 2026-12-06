@@ -1669,6 +1669,41 @@ describe("client coordinator", () => {
     });
   });
 
+  it("uses the more recently synchronized cache for yesterday when both are ready", async () => {
+    let clock = new Date("2026-11-01T10:00:00Z");
+    const early = entry({
+      id: "oct-31-early",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const late = entry({
+      id: "oct-31-late",
+      start: "2026-10-31T12:00:00Z",
+      stop: "2026-10-31T13:00:00Z",
+      durationSeconds: 3_600,
+    });
+    let periodReady = false;
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) => {
+      if (window.monthKey === "2026-10") return success([early]);
+      if (window.monthKey === "2026-11") return periodReady ? success([early, late]) : failure();
+      return success([]);
+    });
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({ completedSeconds: 3_600 });
+
+    periodReady = true;
+    clock = new Date("2026-11-01T11:05:00Z");
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      completedSeconds: 7_200,
+    });
+  });
+
   it("keeps a timer stopped after midnight on yesterday's timeline across a month boundary", async () => {
     const clock = new Date("2026-11-01T10:00:00Z");
     const running = entry({ id: "oct-late", start: "2026-10-31T20:00:00Z" });

@@ -632,15 +632,20 @@ export class ClientCoordinator {
       });
     }
     const history = this.history.sourceContaining(window.start);
-    // History is listed first: when it is synchronized and complete it is the
-    // freshest record of a completed month, even beside a stale week cache.
-    if (history !== null) sources.unshift(history);
-    const available = sources.filter((candidate) => candidate.availability !== "unavailable");
+    if (history !== null) sources.push(history);
+    // Prefer ready over stale and complete over capped, then the most recent
+    // synchronization, since either cache can hold the newer edit.
+    const rank = (candidate: YesterdaySource) =>
+      (candidate.availability === "ready" ? 2 : 0) + (candidate.partial ? 0 : 1);
     const source =
-      available.find((candidate) => candidate.availability === "ready" && !candidate.partial) ??
-      available.find((candidate) => !candidate.partial) ??
-      available[0] ??
-      unavailableYesterdaySource;
+      sources
+        .filter((candidate) => candidate.availability !== "unavailable")
+        .sort(
+          (left, right) =>
+            rank(right) - rank(left) ||
+            Date.parse(right.synchronizedAt ?? "") - Date.parse(left.synchronizedAt ?? "") ||
+            0,
+        )[0] ?? unavailableYesterdaySource;
     return yesterdayProjection(
       window,
       source,
