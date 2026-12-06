@@ -1,6 +1,6 @@
 import type { RelayMessage } from "@toggl-waybar-live/shared";
 import { describe, expect, it, vi } from "vitest";
-import { controlFrameBytes } from "../src/control-protocol.js";
+import { type ControlSnapshot, controlFrameBytes } from "../src/control-protocol.js";
 import { maximumProjectedControlSnapshotBytes } from "../src/control-snapshot.js";
 import {
   ClientCoordinator,
@@ -1886,11 +1886,13 @@ describe("client coordinator", () => {
   });
 
   it("keeps Yesterday's running row ahead of cached project details in the drawer frame", async () => {
+    // The named entry is from the day before yesterday, so Yesterday lists
+    // only the running row.
     const earlier = entry({
       id: "y-earlier",
       projectName: "P".repeat(250),
-      start: "2026-08-26T06:00:00Z",
-      stop: "2026-08-26T08:00:00Z",
+      start: "2026-08-25T06:00:00Z",
+      stop: "2026-08-25T08:00:00Z",
       durationSeconds: 7_200,
     });
     const build = async (description: string) => {
@@ -1936,6 +1938,80 @@ describe("client coordinator", () => {
     expect(snapshot.yesterday?.entries).toContainEqual(
       expect.objectContaining({ id: "y-running", stop: null, projectName: null }),
     );
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+  });
+
+  it("keeps a Today row ahead of cached project details in the drawer frame", async () => {
+    const named = entry({
+      id: "y-named",
+      projectName: "P".repeat(250),
+      start: "2026-08-25T06:00:00Z",
+      stop: "2026-08-25T08:00:00Z",
+      durationSeconds: 7_200,
+    });
+    // A short completed row yesterday, and a larger completed row today.
+    const shortYesterday = entry({
+      id: "y-short",
+      projectId: "500",
+      projectName: null,
+      description: "S",
+      start: "2026-08-26T09:00:00Z",
+      stop: "2026-08-26T09:30:00Z",
+      durationSeconds: 1_800,
+    });
+    const largeToday = entry({
+      id: "t-large",
+      projectId: "500",
+      projectName: null,
+      description: "L".repeat(1_000),
+      start: "2026-08-27T06:00:00Z",
+      stop: "2026-08-27T07:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const build = async (description: string) => {
+      const running = entry({
+        id: "y-running",
+        description,
+        projectName: null,
+        start: "2026-08-26T20:00:00Z",
+      });
+      const instance = coordinator(
+        api({
+          fetchToday: vi.fn(async () => success([largeToday])),
+          fetchMonth: vi.fn(async () => success([named, shortYesterday, largeToday])),
+          fetchCurrent: vi.fn(async () => success(running)),
+        }),
+        { initialCurrent: running },
+      );
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
+      return instance;
+    };
+    const strip = (snapshot: ControlSnapshot) => ({
+      ...snapshot,
+      current: snapshot.current === null ? null : { ...snapshot.current, projectName: null },
+      yesterday:
+        snapshot.yesterday === undefined
+          ? undefined
+          : {
+              ...snapshot.yesterday,
+              entries: snapshot.yesterday.entries
+                .filter((row) => row.stop === null)
+                .map((row) => ({ ...row, projectName: null })),
+              entriesOmitted: snapshot.yesterday.entryCount - 1,
+            },
+    });
+    // Frame size with the running row and the Today row, stored details only.
+    const plainFrame = async (length: number) =>
+      controlFrameBytes(strip((await build("y".repeat(length))).snapshot()));
+    const base = await plainFrame(1);
+    const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
+    // Room for the Today row with stored details; with the cached name on both
+    // copies only the short Yesterday row would fit.
+    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 150) / perCharacter);
+    const snapshot = (await build("y".repeat(1 + padding))).snapshot();
+
+    expect(snapshot.todayEntries.map((row) => row.id)).toEqual(["t-large"]);
+    expect(snapshot.current?.projectName).toBeNull();
     expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
   });
 

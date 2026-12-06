@@ -184,17 +184,22 @@ function changeEndsEntry(message: RelayChangeMessage, entryId: string): boolean 
   );
 }
 
-// How much a packed frame lists: Yesterday's summary first, then its running
-// row, then the remaining Yesterday and Today rows.
-function listedContent(snapshot: ControlSnapshot): number {
-  const yesterday = snapshot.yesterday;
-  const running = yesterday?.entries.some((row) => row.stop === null) ?? false;
-  return (
-    (yesterday === undefined ? 0 : 10_000) +
-    (running ? 1_000 : 0) +
-    (yesterday?.entries.length ?? 0) +
-    snapshot.todayEntries.length
-  );
+// What a packed frame lists, by kind: Yesterday's summary, its running row,
+// Today's rows and Yesterday's completed rows.
+function listedContent(snapshot: ControlSnapshot): number[] {
+  const rows = snapshot.yesterday?.entries ?? [];
+  return [
+    snapshot.yesterday === undefined ? 0 : 1,
+    rows.filter((row) => row.stop === null).length,
+    snapshot.todayEntries.length,
+    rows.filter((row) => row.stop !== null).length,
+  ];
+}
+
+// Whether the first frame lists at least as much of every kind as the second.
+function listsAllOf(first: ControlSnapshot, second: ControlSnapshot): boolean {
+  const listed = listedContent(first);
+  return listedContent(second).every((count, index) => (listed[index] ?? 0) >= count);
 }
 
 // Leaves every entry with only the project details it carries itself.
@@ -364,7 +369,7 @@ export class ClientCoordinator {
       );
       if (
         controlFrameBytes(snapshot) > maximumProjectedControlSnapshotBytes ||
-        listedContent(snapshot) < listedContent(plain)
+        !listsAllOf(snapshot, plain)
       ) {
         snapshot = plain;
       }
