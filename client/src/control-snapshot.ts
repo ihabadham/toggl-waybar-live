@@ -65,10 +65,20 @@ export function boundedControlSnapshot(
   maximumBytes = maximumProjectedControlSnapshotBytes,
 ): ControlSnapshot {
   const yesterday = base.yesterday;
+  // A timer still running from yesterday is live state, so its row is kept
+  // ahead of Today's rows; completed Yesterday rows fill what remains.
+  const yesterdayRunning = yesterday?.entries.filter((row) => row.stop === null) ?? [];
   const todayBase: ControlSnapshotBase =
     yesterday === undefined
       ? base
-      : { ...base, yesterday: { ...yesterday, entries: [], entriesOmitted: yesterday.entryCount } };
+      : {
+          ...base,
+          yesterday: {
+            ...yesterday,
+            entries: yesterdayRunning,
+            entriesOmitted: yesterday.entryCount - yesterdayRunning.length,
+          },
+        };
   const todayEntryCount = entries.length;
   let snapshot: ControlSnapshot = {
     ...todayBase,
@@ -95,8 +105,8 @@ export function boundedControlSnapshot(
     return snapshot;
   }
 
-  const yesterdayRows: ControlTodayEntry[] = [];
-  for (const row of yesterday.entries) {
+  const yesterdayRows: ControlTodayEntry[] = [...yesterdayRunning];
+  for (const row of yesterday.entries.filter((entry) => entry.stop !== null)) {
     const nextRows = [...yesterdayRows, row];
     const candidate: ControlSnapshot = {
       ...snapshot,

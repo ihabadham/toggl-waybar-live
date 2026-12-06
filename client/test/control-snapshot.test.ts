@@ -162,4 +162,43 @@ describe("bounded control snapshots", () => {
     ).toBe(35);
     expect(controlSnapshotSchema.parse(snapshot)).toEqual(snapshot);
   });
+
+  it("keeps Yesterday's running row even when Today's rows fill the budget", () => {
+    const long = (id: string, start: string): ControlTodayEntry => {
+      const {
+        workspaceId: _workspace,
+        userId: _user,
+        ...row
+      } = entry(id, start, "x".repeat(2_300));
+      return row;
+    };
+    const running: ControlTodayEntry = {
+      ...long("4000", "2026-08-26T20:00:00Z"),
+      stop: null,
+      durationSeconds: null,
+    };
+    const todayRows = Array.from({ length: 50 }, (_, index) =>
+      long(String(5_000 + index), `2026-08-27T${String(index % 24).padStart(2, "0")}:00:00Z`),
+    );
+    const snapshot = boundedControlSnapshot(
+      base({
+        yesterday: {
+          availability: "unavailable",
+          partial: false,
+          key: "2026-08-26",
+          completedSeconds: 0,
+          currentContributes: true,
+          entryCount: 1,
+          entries: [running],
+          entriesOmitted: 0,
+          synchronizedAt: null,
+        },
+      }),
+      todayRows,
+    );
+
+    expect(snapshot.yesterday?.entries.map((row) => row.id)).toEqual(["4000"]);
+    expect(snapshot.todayEntriesOmitted).toBeGreaterThan(0);
+    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(48 * 1_024);
+  });
 });
