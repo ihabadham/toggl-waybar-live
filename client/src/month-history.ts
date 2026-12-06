@@ -180,10 +180,7 @@ export class MonthHistory {
           // lift it above the real total, so capped months only turn stale.
           let replayed = false;
           for (const change of month.pendingChanges ?? []) {
-            replayed ||=
-              month.entries.has(change.entry.id) ||
-              (change.action !== "deleted" &&
-                instantBelongsToMonth(change.entry.start, month.window));
+            replayed ||= this.affectsTotals(month, change);
             if (!month.partial) this.applyChange(month, change);
           }
           // Only a row still running lacks the duration of a timer that ended.
@@ -242,6 +239,25 @@ export class MonthHistory {
     }
   }
 
+  // Whether a change can alter this month's totals: an echo of a row the month
+  // already holds with the same start, stop and duration cannot.
+  private affectsTotals(
+    month: CachedMonth,
+    change: Extract<RelayMessage, { type: "entry.changed" }>["change"],
+  ): boolean {
+    const existing = month.entries.get(change.entry.id);
+    if (change.action === "deleted") return existing !== undefined;
+    if (
+      existing !== undefined &&
+      existing.start === change.entry.start &&
+      existing.stop === change.entry.stop &&
+      existing.durationSeconds === change.entry.durationSeconds
+    ) {
+      return false;
+    }
+    return existing !== undefined || instantBelongsToMonth(change.entry.start, month.window);
+  }
+
   applyRelay(message: RelayMessage): void {
     if (message.type !== "entry.changed") return;
     for (const month of this.currentMonths()) {
@@ -250,10 +266,12 @@ export class MonthHistory {
       const belongs = action !== "deleted" && instantBelongsToMonth(entry.start, month.window);
       month.pendingChanges?.push(message.change);
       if (!known && !belongs && action !== "deleted") continue;
+      const affects = this.affectsTotals(month, message.change);
       if (!month.partial) this.applyChange(month, message.change);
-      // A delete of an entry this month never held leaves its totals intact;
-      // it is still applied so an in-flight refresh can replay it.
-      if ((known || belongs) && month.synchronizedAt !== null) {
+      // A delete of an entry this month never held, or an echo of a row it
+      // already holds, leaves its totals intact; deletes are still applied so
+      // an in-flight refresh can replay them.
+      if (affects && month.synchronizedAt !== null) {
         month.availability = month.partial ? "unavailable" : "stale";
       }
     }

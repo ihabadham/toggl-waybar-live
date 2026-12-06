@@ -188,6 +188,21 @@ describe("historical months", () => {
     expect(history.snapshot()[0]).toMatchObject({ availability: "ready" });
   });
 
+  it("ignores a relay echo of a row a capped month already holds", async () => {
+    const h = harness();
+    const rows = Array.from({ length: 1_000 }, (_, index) =>
+      entry(`echo-${index}`, "2026-11-02T10:00:00Z", 60),
+    );
+    h.setResult({ ok: true, data: rows, quota: { remaining: 50, resetsInSeconds: 600 } });
+    await h.history.refresh();
+    h.history.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "updated", entry: entry("echo-1", "2026-11-02T10:00:00Z", 60) },
+    });
+    expect(h.history.snapshot()[0]).toMatchObject({ availability: "ready", partial: true });
+  });
+
   it("keeps history to two reads an hour across a month rollover", async () => {
     const h = harness();
     h.setNow("2026-11-30T21:30:00Z");
