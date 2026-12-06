@@ -61,6 +61,7 @@ export function applyMonthEntry(
 
 // The current-entry endpoint omits project names and colors that the list
 // read already delivered; keep them while the entry stays in the same project.
+// Task names are not carried: a cleared task must stay cleared.
 function withKnownDetails(
   entry: NormalizedEntry,
   existing: NormalizedEntry | undefined,
@@ -68,15 +69,14 @@ function withKnownDetails(
   if (existing === undefined || existing.projectId !== entry.projectId) {
     return entry;
   }
-  const known = existing as NormalizedEntry & { projectColor?: unknown; taskName?: unknown };
-  const next = entry as NormalizedEntry & { projectColor?: unknown; taskName?: unknown };
+  const known = existing as NormalizedEntry & { projectColor?: unknown };
+  const next = entry as NormalizedEntry & { projectColor?: unknown };
   return {
     ...entry,
     projectName: entry.projectName ?? existing.projectName,
     ...(next.projectColor == null && known.projectColor != null
       ? { projectColor: known.projectColor }
       : {}),
-    ...(next.taskName == null && known.taskName != null ? { taskName: known.taskName } : {}),
   } as NormalizedEntry;
 }
 

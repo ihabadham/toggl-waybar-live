@@ -139,7 +139,7 @@ describe("current month state", () => {
 });
 
 describe("fetched details", () => {
-  it("keeps a running entry's project name and color when the current endpoint omits them", () => {
+  it("keeps a running entry's project name and color, but not a cleared task, when the current endpoint omits them", () => {
     const listed = {
       ...entry({ stop: null, durationSeconds: null }),
       projectColor: "#e36a00",
@@ -154,8 +154,8 @@ describe("fetched details", () => {
     expect(state.entries.get("101")).toMatchObject({
       projectName: "Internal",
       projectColor: "#e36a00",
-      taskName: "Other Dev Tasks",
     });
+    expect(state.entries.get("101")).not.toHaveProperty("taskName");
 
     const moved = applyMonthEntry(state, entry({ projectId: "999", projectName: null }), august);
     expect(moved.entries.get("101")).not.toHaveProperty("projectColor");
