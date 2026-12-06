@@ -264,8 +264,9 @@ the timer stops. Waybar shows today's total instead while yesterday's entries
 are unavailable or capped, and after a second midnight. The timeline lists up
 to 30 of the most recent entries, including a timer still running, and fewer
 when long descriptions or presets would exceed the drawer's update size; with
-no room even for Yesterday's summary, the card shows as waiting for sync. A day at Toggl's 1,000-entry list limit shows no total,
-only its partial cue, and Waybar keeps today's total.
+no room even for Yesterday's summary, the card shows as waiting for sync. When
+the cached list holding yesterday reached Toggl's 1,000-entry list limit,
+Yesterday shows no total, only its partial cue, and Waybar keeps today's total.
 
 The running timer's project name and color come from Toggl's entry lists. A
 timer that started yesterday is not in today's list, so the drawer takes its
