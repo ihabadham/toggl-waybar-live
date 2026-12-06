@@ -281,7 +281,8 @@ export class MonthHistory {
     change: Extract<RelayMessage, { type: "entry.changed" }>["change"],
   ): boolean {
     const existing = month.entries.get(change.entry.id);
-    if (change.action === "deleted") return existing !== undefined;
+    // Running rows count toward no total, so deleting one changes none.
+    if (change.action === "deleted") return existing !== undefined && existing.stop !== null;
     if (
       existing !== undefined &&
       sameInstant(existing.start, change.entry.start) &&

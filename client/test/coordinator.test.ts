@@ -2476,6 +2476,36 @@ describe("client coordinator", () => {
     });
   });
 
+  it("confirms an empty yesterday on the 1st when history's only running row is deleted", async () => {
+    const clock = new Date("2026-11-01T10:00:00Z");
+    const running = entry({ id: "oct-31-running", start: "2026-10-31T20:00:00Z" });
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) =>
+      success(window.monthKey === "2026-10" ? [running] : []),
+    );
+    const instance = coordinator(
+      api({ fetchMonth, fetchCurrent: vi.fn(async () => success(running)) }),
+      { initialCurrent: running, now: () => clock },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-10-31",
+      entries: [{ id: "oct-31-running", stop: null }],
+    });
+
+    instance.applyRelay({
+      version: 1,
+      type: "entry.changed",
+      change: { action: "deleted", entry: running },
+    });
+    expect(instance.snapshot().yesterday).toMatchObject({
+      availability: "ready",
+      daySynchronized: true,
+      entryCount: 0,
+    });
+    expect(drawerView(instance.snapshot()).yesterday.confirmedEmpty).toBe(true);
+  });
+
   it("marks last month stale when a refresh finds its running timer gone", async () => {
     const running = entry({ id: "july-gone", start: "2026-07-31T10:00:00Z" });
     let currentRunning = true;
