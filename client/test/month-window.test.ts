@@ -1,6 +1,7 @@
+import { DateTime } from "luxon";
 import { describe, expect, it } from "vitest";
 
-import { instantBelongsToMonth, monthWindowAt } from "../src/month-window.js";
+import { firstInstantOfDay, instantBelongsToMonth, monthWindowAt } from "../src/month-window.js";
 
 describe("local month windows", () => {
   it("uses local Cairo boundaries across the spring DST transition", () => {
@@ -36,6 +37,13 @@ describe("local month windows", () => {
     expect(october.end).toBe("2020-11-01T04:00:00.000Z");
     expect(november.start).toBe(october.end);
     expect(instantBelongsToMonth("2020-11-01T04:30:00Z", november)).toBe(true);
+  });
+
+  it("starts a day at its first midnight when a rollback crosses the date", () => {
+    const day = firstInstantOfDay(
+      DateTime.fromISO("2010-03-05T12:00:00Z").setZone("Antarctica/Casey"),
+    );
+    expect(day.toUTC().toISO()).toBe("2010-03-04T13:00:00.000Z");
   });
 
   it("uses start-inclusive and end-exclusive membership", () => {

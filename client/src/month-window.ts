@@ -11,15 +11,15 @@ export interface MonthWindow {
 // local day so adjacent periods share one boundary.
 export function firstInstantOfDay(value: DateTime): DateTime {
   const start = value.startOf("day");
-  // A rollback can repeat several hours after midnight, so keep stepping back
-  // while the earlier instant still falls on the same local date.
-  let first = start;
-  for (let step = 0; step < 24; step += 1) {
-    const earlier = first.minus({ hours: 1 });
-    if (earlier.toISODate() !== start.toISODate()) break;
-    first = earlier;
+  const day = start.toISODate();
+  // A rollback can repeat midnight after the clock already returned to the
+  // previous date, so scan forward in quarter hours for the day's earliest
+  // instant instead of stepping back from the later midnight.
+  for (let candidate = start.minus({ hours: 26 }); candidate < start; ) {
+    if (candidate.toISODate() === day) return candidate;
+    candidate = candidate.plus({ minutes: 15 });
   }
-  return first;
+  return start;
 }
 
 export function monthWindowAt(instant: string | Date, timezone: string): MonthWindow {
