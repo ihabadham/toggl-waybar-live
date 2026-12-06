@@ -632,11 +632,12 @@ export class ClientCoordinator {
       });
     }
     const history = this.history.sourceContaining(window.start);
-    if (history !== null) sources.push(history);
-    // Prefer a complete list: a capped week cache can miss entries that ready
-    // history holds.
+    // History is listed first: when it is synchronized and complete it is the
+    // freshest record of a completed month, even beside a stale week cache.
+    if (history !== null) sources.unshift(history);
     const available = sources.filter((candidate) => candidate.availability !== "unavailable");
     const source =
+      available.find((candidate) => candidate.availability === "ready" && !candidate.partial) ??
       available.find((candidate) => !candidate.partial) ??
       available[0] ??
       unavailableYesterdaySource;

@@ -1635,6 +1635,40 @@ describe("client coordinator", () => {
     });
   });
 
+  it("prefers synchronized history over a stale week cache for yesterday", async () => {
+    let clock = new Date("2026-10-31T20:00:00Z");
+    const early = entry({
+      id: "oct-31-early",
+      start: "2026-10-31T09:00:00Z",
+      stop: "2026-10-31T10:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const late = entry({
+      id: "oct-31-late",
+      start: "2026-10-31T12:00:00Z",
+      stop: "2026-10-31T13:00:00Z",
+      durationSeconds: 3_600,
+    });
+    let monthCalls = 0;
+    const fetchMonth = vi.fn(async (window: Parameters<CoordinatorApi["fetchMonth"]>[0]) => {
+      monthCalls += 1;
+      if (window.monthKey === "2026-10" && monthCalls === 1) return success([early]);
+      if (window.monthKey === "2026-11") return failure();
+      return success(window.monthKey === "2026-10" ? [early, late] : []);
+    });
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock, weekStart: 1 });
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    clock = new Date("2026-11-01T10:00:00Z");
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+    await instance.refreshHistory();
+    expect(instance.snapshot().yesterday).toMatchObject({
+      key: "2026-10-31",
+      availability: "ready",
+      completedSeconds: 7_200,
+    });
+  });
+
   it("keeps a timer stopped after midnight on yesterday's timeline across a month boundary", async () => {
     const clock = new Date("2026-11-01T10:00:00Z");
     const running = entry({ id: "oct-late", start: "2026-10-31T20:00:00Z" });
