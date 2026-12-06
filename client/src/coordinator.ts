@@ -41,7 +41,7 @@ import {
   type ResumePreset,
   upsertPresets,
 } from "./presets.js";
-import { type ProjectDetails, projectDetailsFrom } from "./project-details.js";
+import { fetchedDetails, type ProjectDetails, projectDetailsFrom } from "./project-details.js";
 import type { QuotaGate } from "./quota-gate.js";
 import {
   advanceDay as advanceClientDay,
@@ -51,6 +51,7 @@ import {
   applyRichCreateResult,
   applyRichStopResult,
   type ClientState,
+  type CurrentEntry,
   completedSeconds,
   createState,
   fitsRuntimeState,
@@ -248,7 +249,7 @@ export class ClientCoordinator {
     yesterday: ControlYesterdayProjection;
   } {
     const state = this.stateAt(generatedAt);
-    const current = state.current;
+    const current = this.withOwnCachedDetails(state.current);
     const monthWindow = this.periodWindow(generatedAt);
     const yesterday = this.yesterdayAt(generatedAt, monthWindow);
     const projects = this.projectDetails();
@@ -697,9 +698,32 @@ export class ClientCoordinator {
     return yesterdayProjection(
       window,
       source,
-      this.state.current,
+      this.withOwnCachedDetails(this.state.current),
       this.projectDetails(source.entries),
     );
+  }
+
+  // A cached row for the running entry itself, in the same project, is the
+  // best source for details the running-timer record omits; other entries of
+  // the project are consulted only after it, as they may predate a rename.
+  private withOwnCachedDetails<T extends CurrentEntry>(current: T | null): T | null {
+    if (current === null || (current.projectName !== null && current.projectColor !== null)) {
+      return current;
+    }
+    const rows = [
+      this.state.entries.get(current.id),
+      this.monthState.entries.get(current.id),
+      ...this.history.entries(),
+    ].filter(
+      (row): row is NormalizedEntry =>
+        row !== undefined && row.id === current.id && row.projectId === current.projectId,
+    );
+    let { projectName, projectColor } = current;
+    for (const row of rows) {
+      projectName ??= row.projectName;
+      projectColor ??= fetchedDetails(row).projectColor;
+    }
+    return { ...current, projectName, projectColor };
   }
 
   private projectDetails(extra: Iterable<NormalizedEntry> = []): ProjectDetails {

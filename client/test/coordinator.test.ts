@@ -1743,6 +1743,44 @@ describe("client coordinator", () => {
     expect(fitsRuntimeState(renderer)).toBe(true);
   });
 
+  it("prefers the running entry's own cached details over another entry of its project", async () => {
+    const olderToday = entry({
+      id: "t-older",
+      projectName: "Old name",
+      projectColor: "#111111",
+      start: "2026-08-27T06:00:00Z",
+      stop: "2026-08-27T07:00:00Z",
+      durationSeconds: 3_600,
+    });
+    const ownRow = entry({
+      id: "y-running",
+      projectName: "New name",
+      projectColor: "#222222",
+      start: "2026-08-26T20:00:00Z",
+    });
+    const narrow = { ...ownRow, projectName: null, projectColor: null };
+    const instance = coordinator(
+      api({
+        fetchToday: vi.fn(async () => success([olderToday])),
+        fetchMonth: vi.fn(async () => success([olderToday, ownRow])),
+        fetchCurrent: vi.fn(async () => success(narrow)),
+      }),
+      { initialCurrent: narrow },
+    );
+    await expect(instance.reconcile("full")).resolves.toBe("completed");
+
+    expect(instance.snapshot().current).toMatchObject({
+      projectName: "New name",
+      projectColor: "#222222",
+    });
+    expect(instance.snapshot().yesterday?.entries[0]).toMatchObject({
+      id: "y-running",
+      projectName: "New name",
+      projectColor: "#222222",
+    });
+    expect(instance.rendererState().projectName).toBe("New name");
+  });
+
   it("updates last month's history when a timer that started then is stopped", async () => {
     const running = entry({ id: "july-late", start: "2026-07-31T10:00:00Z" });
     const stopped = entry({
