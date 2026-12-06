@@ -5,7 +5,7 @@ import { maximumPresets } from "./presets.js";
 import { projectColorSchema } from "./project-color.js";
 
 const decimalIdSchema = z.string().regex(/^\d+$/);
-const monthKeySchema = z.string().regex(/^\d{4}-\d{2}$/);
+const monthKeySchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const timezoneSchema = z.string().refine((value) => {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value }).format(0);
