@@ -306,10 +306,11 @@ export class ClientCoordinator {
     };
     const todayEntries = chronologicalTodayEntries(state);
     let snapshot = boundedControlSnapshot(base, todayEntries);
-    // Borrowed project details must never make a snapshot undeliverable; when
-    // they would, the running timer keeps only the details it carries itself.
+    // Details added from caches must never make a snapshot undeliverable; when
+    // they would, the running timer keeps only the details stored with it.
+    const stored = state.current;
     if (
-      current !== null &&
+      stored !== null &&
       base.current !== null &&
       controlFrameBytes(snapshot) > maximumProjectedControlSnapshotBytes
     ) {
@@ -318,8 +319,8 @@ export class ClientCoordinator {
           ...base,
           current: {
             ...base.current,
-            projectColor: current.projectColor,
-            projectName: current.projectName,
+            projectColor: stored.projectColor,
+            projectName: stored.projectName,
           },
         },
         todayEntries,

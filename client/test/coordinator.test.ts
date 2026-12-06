@@ -1617,50 +1617,59 @@ describe("client coordinator", () => {
     });
   });
 
-  it("drops a borrowed project name that would push the snapshot past its size limit", async () => {
-    const earlier = entry({
-      id: "y-earlier",
-      projectName: "P".repeat(250),
-      start: "2026-08-26T06:00:00Z",
-      stop: "2026-08-26T08:00:00Z",
-      durationSeconds: 7_200,
-    });
-    const build = (description: string) => {
-      const running = entry({
-        id: "y-running",
-        description,
-        projectName: null,
-        start: "2026-08-26T20:00:00Z",
+  it.each([
+    ["another entry of its project", false],
+    ["the running entry's own cached row", true],
+  ])(
+    "drops a cached project name from %s that would push the snapshot past its size limit",
+    async (_source, own) => {
+      const earlier = entry({
+        id: "y-earlier",
+        projectName: "P".repeat(250),
+        start: "2026-08-26T06:00:00Z",
+        stop: "2026-08-26T08:00:00Z",
+        durationSeconds: 7_200,
       });
-      return coordinator(
-        api({
-          fetchMonth: vi.fn(async () => success([earlier])),
-          fetchCurrent: vi.fn(async () => success(running)),
-        }),
-        { initialCurrent: running },
+      const build = (description: string) => {
+        const running = entry({
+          id: "y-running",
+          description,
+          projectName: null,
+          start: "2026-08-26T20:00:00Z",
+        });
+        const ownRow = { ...running, description: "Own", projectName: "P".repeat(250) };
+        return coordinator(
+          api({
+            fetchMonth: vi.fn(async () => success(own ? [ownRow] : [earlier])),
+            fetchCurrent: vi.fn(async () => success(running)),
+          }),
+          { initialCurrent: running },
+        );
+      };
+      // Frame size with the timer's own details and no Yesterday summary.
+      const plainFrame = async (length: number) => {
+        const probe = build("y".repeat(length));
+        await expect(probe.reconcile("full")).resolves.toBe("completed");
+        const { yesterday: _yesterday, ...rest } = probe.snapshot();
+        return controlFrameBytes({
+          ...rest,
+          current: rest.current === null ? null : { ...rest.current, projectName: null },
+        });
+      };
+      const base = await plainFrame(1);
+      const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
+      // Leave room for the timer's own details but not for the borrowed name.
+      const padding = Math.floor(
+        (maximumProjectedControlSnapshotBytes - base - 100) / perCharacter,
       );
-    };
-    // Frame size with the timer's own details and no Yesterday summary.
-    const plainFrame = async (length: number) => {
-      const probe = build("y".repeat(length));
-      await expect(probe.reconcile("full")).resolves.toBe("completed");
-      const { yesterday: _yesterday, ...rest } = probe.snapshot();
-      return controlFrameBytes({
-        ...rest,
-        current: rest.current === null ? null : { ...rest.current, projectName: null },
-      });
-    };
-    const base = await plainFrame(1);
-    const perCharacter = ((await plainFrame(1_001)) - base) / 1_000;
-    // Leave room for the timer's own details but not for the borrowed name.
-    const padding = Math.floor((maximumProjectedControlSnapshotBytes - base - 100) / perCharacter);
-    const instance = build("y".repeat(1 + padding));
-    await expect(instance.reconcile("full")).resolves.toBe("completed");
+      const instance = build("y".repeat(1 + padding));
+      await expect(instance.reconcile("full")).resolves.toBe("completed");
 
-    const snapshot = instance.snapshot();
-    expect(snapshot.current).toMatchObject({ id: "y-running", projectName: null });
-    expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
-  });
+      const snapshot = instance.snapshot();
+      expect(snapshot.current).toMatchObject({ id: "y-running", projectName: null });
+      expect(controlFrameBytes(snapshot)).toBeLessThanOrEqual(maximumProjectedControlSnapshotBytes);
+    },
+  );
 
   it("drops a borrowed project name that would make Waybar's file unreadable", async () => {
     // An entry today names the project; the timer, started yesterday and
