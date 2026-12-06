@@ -269,8 +269,9 @@ only its partial cue, and Waybar keeps today's total.
 
 The running timer's project name and color come from Toggl's entry lists. A
 timer that started yesterday is not in today's list, so the drawer takes its
-project name and color, and Waybar's tooltip its project name, from another
-cached entry of the same project.
+project name and color, and Waybar's tooltip its project name, from the
+timer's own row in the week, month or previous-month cache, and otherwise from
+another cached entry of the same project.
 
 ### Previous months and daily averages
 
