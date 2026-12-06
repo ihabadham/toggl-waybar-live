@@ -781,17 +781,19 @@ describe("Eww source assets", () => {
     const panel = sourceSection(yuck, "(defwidget toggl-panel", "(defwindow toggl-drawer");
 
     // Quick Resume folds away above the cards while a section is open.
+    expect(lowerScroll).toContain("(defwidget lower-scroll [section]");
     expect(lowerScroll).toMatch(
-      /\(revealer\s+:reveal \{!section-open\}\s+:transition "slideup"\s+:duration "150ms"\s+\(quick-resume\)\)/,
+      /\(revealer\s+:reveal \{section == 0\}\s+:transition "slideup"\s+:duration "150ms"\s+\(quick-resume\)\)/,
     );
     expect(lowerScroll.indexOf("(quick-resume)")).toBeLessThan(
       lowerScroll.indexOf("(glance-and-history)"),
     );
     // Eww cannot set a scroll position, so the scroll area is rebuilt, and
-    // starts at the top, whenever a section opens or the last one closes.
+    // starts at the top, whenever the open section changes, including a
+    // direct switch from one section to another.
     expect(panel).toContain("(literal");
     expect(panel).toMatch(
-      /:content \{today_expanded \|\| yesterday_expanded \|\| month_history_expanded\s+\? "\(lower-scroll :section-open true\)"\s+: "\(lower-scroll :section-open false\)"\}/,
+      /:content \{today_expanded \? "\(lower-scroll :section 1\)"\s+: yesterday_expanded \? "\(lower-scroll :section 2\)"\s+: month_history_expanded \? "\(lower-scroll :section 3\)"\s+: "\(lower-scroll :section 0\)"\}/,
     );
     expect(panel).not.toContain("(scroll");
   });
