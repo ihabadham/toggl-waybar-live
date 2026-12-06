@@ -768,6 +768,16 @@ describe("Eww source assets", () => {
     expect(glance).toContain("toggl_view.month.cue");
   });
 
+  it("folds Quick Resume away while a section is open so the section comes into view", async () => {
+    const yuck = await readFile(join(repositoryDirectory, "eww", "eww.yuck"), "utf8");
+    const panel = sourceSection(yuck, "(defwidget toggl-panel", "(defwindow toggl-drawer");
+
+    expect(panel).toMatch(
+      /\(revealer\s+:reveal \{!\(today_expanded \|\| yesterday_expanded \|\| month_history_expanded\)\}\s+:transition "slideup"\s+:duration "150ms"\s+\(quick-resume\)\)/,
+    );
+    expect(panel.indexOf("(quick-resume)")).toBeLessThan(panel.indexOf("(glance-and-history)"));
+  });
+
   it("keeps dynamic rows local and every user-provided label fully visible", async () => {
     const yuck = await readFile(join(repositoryDirectory, "eww", "eww.yuck"), "utf8");
     const projectContext = sourceSection(

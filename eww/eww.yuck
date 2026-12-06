@@ -481,7 +481,14 @@
         :class "lower-content"
         :orientation "vertical"
         :space-evenly false
-        (quick-resume)
+        ; Eww cannot set a scroll position, so an opened section is brought
+        ; into view by folding Quick Resume away above it; the shorter content
+        ; pulls the scroll position up, as closing a section already does.
+        (revealer
+          :reveal {!(today_expanded || yesterday_expanded || month_history_expanded)}
+          :transition "slideup"
+          :duration "150ms"
+          (quick-resume))
         (glance-and-history)))))
 
 (defwindow toggl-drawer
