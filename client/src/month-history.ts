@@ -163,15 +163,17 @@ export class MonthHistory {
           );
           // Relay changes carry no time to order against the fetched list, so a
           // month they touched stays stale until its next hourly read.
+          month.partial = result.data.length >= 1_000;
+          // A capped list is a lower bound; replaying an older, longer edit could
+          // lift it above the real total, so capped months only turn stale.
           let replayed = false;
           for (const change of month.pendingChanges ?? []) {
             replayed ||=
               month.entries.has(change.entry.id) ||
               (change.action !== "deleted" &&
                 instantBelongsToMonth(change.entry.start, month.window));
-            this.applyChange(month, change);
+            if (!month.partial) this.applyChange(month, change);
           }
-          month.partial = result.data.length >= 1_000;
           month.availability = replayed ? "stale" : "ready";
           month.synchronizedAt = this.options.now().toISOString();
         }
@@ -218,7 +220,7 @@ export class MonthHistory {
       const belongs = action !== "deleted" && instantBelongsToMonth(entry.start, month.window);
       month.pendingChanges?.push(message.change);
       if (!known && !belongs && action !== "deleted") continue;
-      this.applyChange(month, message.change);
+      if (!month.partial) this.applyChange(month, message.change);
       // A delete of an entry this month never held leaves its totals intact;
       // it is still applied so an in-flight refresh can replay it.
       if ((known || belongs) && month.synchronizedAt !== null) month.availability = "stale";
