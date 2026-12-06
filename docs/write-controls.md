@@ -27,7 +27,8 @@ one drawer is visible at a time.
 The drawer keeps its actions ahead of history: current activity and primary
 Stop or Resume Last control, up to eight Quick Resume rows, then Today, This
 Week, and This Month at a glance. Quick Resume remains visible but disabled
-while a timer is running. Stopping from the drawer keeps it open; choosing an
+while a timer is running, and folds away while Today's or Yesterday's timeline
+or the previous months are open, so the opened section rises into view. Stopping from the drawer keeps it open; choosing an
 activity while idle starts it and closes the drawer.
 
 Today starts collapsed each time the drawer opens. Its glance shows the live

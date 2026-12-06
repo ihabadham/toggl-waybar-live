@@ -220,7 +220,8 @@ the fragment; do not restart the compositor.
 
 Each open resets Today to its compact total-and-entry-count view; select Today
 to reveal or hide the newest-first timeline. Quick Resume stays visible but is
-disabled while a timer runs. Stop keeps the drawer open so another activity can
+disabled while a timer runs, and folds away while a timeline or the previous
+months are open, bringing the opened section into view. Stop keeps the drawer open so another activity can
 be selected, while Resume Last or a selected Quick Resume row closes it after a
 successful start.
 
