@@ -1,5 +1,7 @@
 import { DateTime } from "luxon";
 
+import { firstInstantOfDay } from "./month-window.js";
+
 export interface PeriodWindow {
   end: string;
   monthKey: string;
@@ -28,14 +30,18 @@ export function periodWindowAt(
     throw new Error("Cannot derive reporting periods from the supplied settings");
   }
 
-  const monthStart = local.startOf("month");
+  const monthStart = firstInstantOfDay(local.startOf("month"));
   const localWeekday = local.weekday % 7;
-  const weekStart = local.startOf("day").minus({
-    days: (localWeekday - beginningOfWeek + 7) % 7,
-  });
+  const weekStart = firstInstantOfDay(
+    local.startOf("day").minus({
+      days: (localWeekday - beginningOfWeek + 7) % 7,
+    }),
+  );
   const start = DateTime.min(monthStart, weekStart);
-  const weekEnd = weekStart.plus({ days: 7 });
-  const end = monthStart.plus({ months: 1 });
+  // Boundaries are the next period's start, not start plus a length, so a DST
+  // jump over local midnight cannot make adjacent periods overlap.
+  const weekEnd = firstInstantOfDay(weekStart.plus({ days: 7 }));
+  const end = firstInstantOfDay(monthStart.plus({ months: 1 }).startOf("month"));
   const serialize = (value: DateTime): string => {
     const serialized = value.toUTC().toISO();
     if (serialized === null) {

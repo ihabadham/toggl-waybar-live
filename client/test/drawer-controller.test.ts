@@ -36,6 +36,22 @@ function swayOutputs(
   });
 }
 
+function swayWorkspaces(
+  ...workspaces: Array<{
+    output: string;
+    visible: boolean;
+    rect: { x: number; y: number; width: number; height: number };
+  }>
+): DrawerCommandResult {
+  return commandResult({ stdout: JSON.stringify(workspaces) });
+}
+
+function usableArea(output: string): DrawerCommandResult {
+  return swayWorkspaces({ output, visible: true, rect: { x: 0, y: 31, width: 1536, height: 833 } });
+}
+
+const getWorkspacesCall = { command: "swaymsg", arguments: ["-t", "get_workspaces", "--raw"] };
+
 function harness(
   results: readonly DrawerCommandResult[],
   overrides: Partial<DrawerControllerDependencies> = {},
@@ -73,6 +89,11 @@ describe("drawer controller", () => {
     const { calls, dependencies, errors } = harness([
       swayOutputs({ name: "DP-1" }, { name: "DP-2", focused: true }),
       commandResult(),
+      swayWorkspaces(
+        { output: "DP-1", visible: true, rect: { x: 0, y: 31, width: 1600, height: 869 } },
+        { output: "DP-2", visible: false, rect: { x: 1600, y: 0, width: 1536, height: 864 } },
+        { output: "DP-2", visible: true, rect: { x: 1600, y: 31, width: 1536, height: 833 } },
+      ),
       commandResult(),
       commandResult(),
       commandResult({ stdout: '["default","toggl-waybar-drawer"]\n' }),
@@ -87,11 +108,21 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false"),
+        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
       },
+      getWorkspacesCall,
       {
         command: "eww",
-        arguments: ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "1"),
+        arguments: ewwArguments(
+          "open",
+          "toggl-drawer",
+          "--id",
+          "toggl-drawer",
+          "--screen",
+          "1",
+          "--size",
+          "1536x833",
+        ),
       },
       {
         command: "eww",
@@ -114,6 +145,7 @@ describe("drawer controller", () => {
         { focused: true, name: "HDMI-A-1" },
       ),
       commandResult(),
+      usableArea("HDMI-A-1"),
       commandResult(),
       commandResult(),
       commandResult({ exitCode: 1, stderr: "binding modes unavailable" }),
@@ -124,11 +156,23 @@ describe("drawer controller", () => {
       command: "swaymsg",
       arguments: ["-t", "get_outputs", "--raw"],
     });
-    expect(calls[1]?.arguments).toEqual(ewwArguments("update", "today_expanded=false"));
-    expect(calls[2]?.arguments).toEqual(
-      ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "1"),
+    expect(calls[1]?.arguments).toEqual(
+      ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
     );
-    expect(calls).toHaveLength(5);
+    expect(calls[2]).toEqual(getWorkspacesCall);
+    expect(calls[3]?.arguments).toEqual(
+      ewwArguments(
+        "open",
+        "toggl-drawer",
+        "--id",
+        "toggl-drawer",
+        "--screen",
+        "1",
+        "--size",
+        "1536x833",
+      ),
+    );
+    expect(calls).toHaveLength(6);
   });
 
   it("pins Eww and the compositor socket when commands originate from the drawer service", async () => {
@@ -136,6 +180,7 @@ describe("drawer controller", () => {
       [
         swayOutputs({ focused: true, name: "DP-1" }),
         commandResult(),
+        usableArea("DP-1"),
         commandResult(),
         commandResult(),
         commandResult({ stdout: '["default"]' }),
@@ -153,10 +198,17 @@ describe("drawer controller", () => {
     });
     expect(calls[1]).toEqual({
       command: "/home/test/.local/bin/eww",
-      arguments: ewwArguments("update", "today_expanded=false"),
+      arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
     });
-    expect(calls[2]?.command).toBe("/home/test/.local/bin/eww");
-    expect(calls[4]?.arguments).toEqual([
+    expect(calls[2]?.arguments).toEqual([
+      "--socket",
+      "/run/user/1000/scroll-ipc.sock",
+      "-t",
+      "get_workspaces",
+      "--raw",
+    ]);
+    expect(calls[3]?.command).toBe("/home/test/.local/bin/eww");
+    expect(calls[5]?.arguments).toEqual([
       "--socket",
       "/run/user/1000/scroll-ipc.sock",
       "-t",
@@ -178,17 +230,59 @@ describe("drawer controller", () => {
     expect(errors.join("")).toContain("focused Sway output");
   });
 
+  it.each([
+    ["not JSON"],
+    [JSON.stringify([{ output: "DP-1", visible: true, rect: { width: 0, height: 833 } }])],
+    [JSON.stringify([{ output: "DP-1", visible: true, rect: { width: 1536.5, height: 833 } }])],
+    [JSON.stringify([{ output: "DP-1", visible: false, rect: { width: 1536, height: 833 } }])],
+    [JSON.stringify([{ output: "DP-9", visible: true, rect: { width: 1536, height: 833 } }])],
+  ])("refuses to open past the screen edge when the usable area is unknown %j", async (stdout) => {
+    const { calls, dependencies, errors } = harness([
+      swayOutputs({ focused: true, name: "DP-1" }),
+      commandResult(),
+      commandResult({ stdout }),
+    ]);
+
+    expect(await runDrawerController(["open"], dependencies)).toBe(1);
+    expect(calls).toHaveLength(3);
+    expect(errors.join("")).toContain('usable area of Sway output "DP-1"');
+  });
+
+  it("refuses to open when workspace discovery fails or throws", async () => {
+    const failed = harness([
+      swayOutputs({ focused: true, name: "DP-1" }),
+      commandResult(),
+      commandResult({ exitCode: 1, stderr: "workspaces unavailable" }),
+    ]);
+    expect(await runDrawerController(["open"], failed.dependencies)).toBe(1);
+    expect(failed.calls).toHaveLength(3);
+
+    const { dependencies, errors, run } = harness([]);
+    const results = [swayOutputs({ focused: true, name: "DP-1" }), commandResult(), undefined];
+    run.mockImplementation(async () => {
+      const result = results.shift();
+      if (result === undefined) {
+        throw new Error("swaymsg missing");
+      }
+      return result;
+    });
+    expect(await runDrawerController(["open"], dependencies)).toBe(1);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(errors.join("")).toContain("usable area");
+  });
+
   it("does not let optional mode discovery fail an otherwise successful open", async () => {
     const { calls, dependencies, errors } = harness([
       swayOutputs({ focused: true, name: "DP-1" }),
       commandResult(),
+      usableArea("DP-1"),
       commandResult(),
       commandResult(),
       commandResult({ stdout: '{"default":true}' }),
     ]);
 
     expect(await runDrawerController(["open", "--output", "DP-1"], dependencies)).toBe(0);
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
     expect(errors).toEqual([]);
   });
 
@@ -206,7 +300,7 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false"),
+        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
       },
     ]);
     expect(errors.join("")).toContain("Unable to reset the Today disclosure");
@@ -217,11 +311,12 @@ describe("drawer controller", () => {
     const { dependencies, errors, run } = harness([
       swayOutputs({ focused: true, name: "DP-1" }),
       commandResult(),
+      usableArea("DP-1"),
       commandResult({ exitCode: 1, stderr: "could not open window" }),
     ]);
 
     expect(await runDrawerController(["open", "--output", "DP-1"], dependencies)).toBe(1);
-    expect(run).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledTimes(4);
     expect(errors.join("")).toContain("could not open window");
   });
 
@@ -229,6 +324,7 @@ describe("drawer controller", () => {
     const { calls, dependencies, errors } = harness([
       swayOutputs({ focused: true, name: "DP-1" }),
       commandResult(),
+      usableArea("DP-1"),
       commandResult(),
       commandResult({ exitCode: 1, stderr: "reveal failed" }),
       commandResult({ exitCode: 1, stderr: "cleanup close failed" }),
@@ -243,11 +339,21 @@ describe("drawer controller", () => {
       },
       {
         command: "eww",
-        arguments: ewwArguments("update", "today_expanded=false"),
+        arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
       },
+      getWorkspacesCall,
       {
         command: "eww",
-        arguments: ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "0"),
+        arguments: ewwArguments(
+          "open",
+          "toggl-drawer",
+          "--id",
+          "toggl-drawer",
+          "--screen",
+          "0",
+          "--size",
+          "1536x833",
+        ),
       },
       {
         command: "eww",
@@ -306,6 +412,7 @@ describe("drawer controller", () => {
             commandResult({ stdout }),
             swayOutputs({ focused: true, name: "DP-3" }),
             commandResult(),
+            usableArea("DP-3"),
             commandResult(),
             commandResult(),
             commandResult({ stdout: '["default"]' }),
@@ -336,11 +443,21 @@ describe("drawer controller", () => {
         },
         {
           command: "eww",
-          arguments: ewwArguments("update", "today_expanded=false"),
+          arguments: ewwArguments("update", "today_expanded=false", "month_history_expanded=false"),
         },
+        getWorkspacesCall,
         {
           command: "eww",
-          arguments: ewwArguments("open", "toggl-drawer", "--id", "toggl-drawer", "--screen", "0"),
+          arguments: ewwArguments(
+            "open",
+            "toggl-drawer",
+            "--id",
+            "toggl-drawer",
+            "--screen",
+            "0",
+            "--size",
+            "1536x833",
+          ),
         },
         {
           command: "eww",
@@ -497,12 +614,12 @@ describe("Eww source assets", () => {
     const glance = sourceSection(yuck, "(defwidget glance-and-history", "(defwidget toggl-panel");
     const window = sourceSection(yuck, "(defwindow toggl-drawer");
 
-    expect(yuck.match(/:onclick/g)).toHaveLength(5);
+    expect(yuck.match(/:onclick/g)).toHaveLength(6);
     expect(controls.match(/:timeout "15s"/g)).toHaveLength(2);
     expect(preset).toContain(':timeout "15s"');
     expect(glance).toContain(':timeout "2s"');
     expect(glance).toContain(
-      `:onclick "\${EWW_CMD} update today_expanded=\${today_expanded ? false : true}"`,
+      `:onclick "\${EWW_CMD} update today_expanded=\${today_expanded ? false : true} month_history_expanded=false"`,
     );
     expect(window).toContain(':timeout "2s"');
   });
@@ -524,6 +641,9 @@ describe("Eww source assets", () => {
       todayEntries: [],
       todayEntriesOmitted: 0,
       todayEntriesOmittedLabel: "",
+      monthAverage: "— / day",
+      weekAverage: "— / day",
+      history: [],
       week: { availability: "unavailable", value: "—", cue: "" },
       month: { availability: "unavailable", value: "—", cue: "" },
       pending: null,

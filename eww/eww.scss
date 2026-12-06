@@ -209,26 +209,27 @@ window {
 }
 
 .lower-content {
-  padding-right: 7px;
-  padding-bottom: 3px;
+  padding-right: 10px;
+  padding-bottom: 12px;
 }
 
 scrollbar {
-  min-width: 6px;
+  min-width: 8px;
   border: 0;
   background-color: transparent;
 }
 
 scrollbar slider {
-  min-width: 4px;
-  min-height: 28px;
+  min-width: 6px;
+  min-height: 40px;
   border: 0;
   border-radius: 999px;
-  background-color: rgba(213, 143, 171, 0.22);
+  background-color: rgba(213, 143, 171, 0.32);
 }
 
-scrollbar slider:hover {
-  background-color: rgba(213, 143, 171, 0.38);
+scrollbar slider:hover,
+scrollbar slider:active {
+  background-color: rgba(213, 143, 171, 0.5);
 }
 
 .section-heading {
@@ -320,9 +321,6 @@ scrollbar slider:hover {
   letter-spacing: 1.2px;
 }
 
-.today-value-row {
-  margin-top: 5px;
-}
 
 .glance-value {
   color: $primary;
@@ -331,10 +329,9 @@ scrollbar slider:hover {
 }
 
 .entry-count {
-  margin-left: 8px;
+  margin-top: 4px;
   color: $muted;
   font-size: 10px;
-  font-weight: 600;
 }
 
 .chevron {
@@ -422,4 +419,70 @@ scrollbar slider:hover {
 .omitted-entries {
   border-top: 1px solid $border-soft;
   color: $muted-deep;
+}
+
+
+.month-card:hover {
+  border-color: rgba(213, 143, 171, 0.5);
+  background-color: rgba(185, 111, 136, 0.16);
+}
+
+.period-average {
+  margin-top: 4px;
+  color: $muted;
+  font-size: 10px;
+}
+
+.month-history {
+  padding: 14px;
+  border: 1px solid $border-soft;
+  border-radius: 9px;
+  background-color: $surface-deep;
+}
+
+.history-month-row {
+  padding: 12px 0;
+  border-bottom: 1px solid $border-soft;
+}
+
+.history-month-label {
+  color: $text;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.history-hours {
+  color: $primary;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.history-average {
+  margin-top: 4px;
+  color: $muted;
+  font-size: 11px;
+}
+
+.history-days,
+.history-note {
+  margin-top: 5px;
+  color: $muted;
+  font-size: 10px;
+}
+
+.history-note {
+  margin-top: 12px;
+}
+
+.history-month-row.stale .history-hours,
+.history-month-row.stale .history-average {
+  color: $amber;
+}
+
+.history-month-row.unavailable .history-hours {
+  color: $muted;
+}
+
+.quick-resume {
+  margin-top: 16px;
 }

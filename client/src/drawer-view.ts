@@ -39,7 +39,16 @@ export interface DrawerPeriod {
   value: string;
 }
 
+export interface DrawerHistoryMonth extends DrawerPeriod {
+  label: string;
+  average: string;
+  days: string;
+}
+
 export interface DrawerView {
+  monthAverage: string;
+  weekAverage: string;
+  history: DrawerHistoryMonth[];
   confidence: ControlSnapshot["confidence"];
   connection: ControlSnapshot["connection"];
   current: DrawerCurrent | null;
@@ -151,6 +160,34 @@ function periodView(
   };
 }
 
+function averageLabel(period: ControlMonthProjection | ControlWeekProjection | undefined): string {
+  return period === undefined ||
+    period.availability === "unavailable" ||
+    period.partial ||
+    period.averageDailySeconds == null
+    ? "— / day"
+    : `${formatMonthDuration(period.averageDailySeconds)} / day`;
+}
+
+function historyView(history: ControlMonthProjection[]): DrawerHistoryMonth[] {
+  return history.map((period) => ({
+    ...periodView(period, 0),
+    label:
+      period.key === null
+        ? "Previous month"
+        : new Intl.DateTimeFormat("en-US", {
+            month: "long",
+            year: "numeric",
+            timeZone: "UTC",
+          }).format(new Date(`${period.key}-01T00:00:00Z`)),
+    average: averageLabel(period),
+    days:
+      period.availability === "unavailable"
+        ? "Waiting for sync"
+        : `${period.partial ? "≥ " : ""}${period.trackedDays ?? 0} tracked ${(period.trackedDays ?? 0) === 1 ? "day" : "days"}`,
+  }));
+}
+
 function omittedEntriesLabel(count: number): string {
   if (count === 0) {
     return "";
@@ -183,6 +220,9 @@ export function drawerView(snapshot: ControlSnapshot, now = new Date().toISOStri
   });
 
   return {
+    monthAverage: averageLabel(snapshot.month),
+    weekAverage: averageLabel(snapshot.week),
+    history: historyView(snapshot.history ?? []),
     version: 1,
     status: snapshot.status,
     connection: snapshot.connection,

@@ -153,6 +153,7 @@ printf '%s\n' \
   '#!/bin/sh' \
   'case " $* " in' \
   '  *" get_outputs "*) printf "[{\"active\":true,\"focused\":true,\"name\":\"DP-1\"}]\n" ;;' \
+  '  *" get_workspaces "*) printf "[{\"output\":\"DP-1\",\"visible\":true,\"rect\":{\"x\":0,\"y\":31,\"width\":1536,\"height\":833}}]\n" ;;' \
   '  *" get_binding_modes "*) printf "[]\n" ;;' \
   'esac' \
   'exit 0' >"$fake_binary_directory/swaymsg"
@@ -244,7 +245,7 @@ for action_first_fragment in \
   ':reveal {jq(toggl_view, ".current == null and .status != \"idle\"")}' \
   ':text "STATE UNAVAILABLE"' \
   ':text "QUICK RESUME"' \
-  ':onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true}"' \
+  ':onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true} month_history_expanded=false"' \
   ':reveal today_expanded' \
   ':transition "slidedown"' \
   ':vscroll true' \

@@ -126,8 +126,8 @@ boundaries in the configured IANA timezone, with an entry attributed to the
 period in which it started. Entries spanning a boundary are not split.
 Repeated descriptions remain separate time-entry rows.
 
-The drawer receives bounded Today rows and only the week and month aggregates,
-never full history. A single local one-second tick advances the current timer,
+The drawer receives bounded Today rows and only the week, month, and
+previous-month aggregates, never full history. A single local one-second tick advances the current timer,
 Today total, running Today row, and eligible week and month totals from the
 latest watch snapshot. Ticking does not open another subscription, reread
 configuration, or call Toggl.

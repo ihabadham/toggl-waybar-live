@@ -3,9 +3,10 @@
 
 (defvar drawer_revealed false)
 (defvar today_expanded false)
+(defvar month_history_expanded false)
 
 (deflisten toggl_view
-  :initial "{\"version\":1,\"status\":\"offline\",\"connection\":\"offline\",\"confidence\":\"uncertain\",\"current\":null,\"today\":\"00:00:00\",\"todayEntryCount\":0,\"todayEntryCountLabel\":\"0 entries\",\"todayEntries\":[],\"todayEntriesOmitted\":0,\"todayEntriesOmittedLabel\":\"\",\"week\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"month\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"pending\":null,\"error\":\"Toggl daemon unavailable\",\"presets\":[]}"
+  :initial "{\"version\":1,\"status\":\"offline\",\"connection\":\"offline\",\"confidence\":\"uncertain\",\"current\":null,\"today\":\"00:00:00\",\"todayEntryCount\":0,\"todayEntryCountLabel\":\"0 entries\",\"todayEntries\":[],\"todayEntriesOmitted\":0,\"todayEntriesOmittedLabel\":\"\",\"week\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"month\":{\"availability\":\"unavailable\",\"value\":\"—\",\"cue\":\"\"},\"pending\":null,\"error\":\"Toggl daemon unavailable\",\"presets\":[],\"monthAverage\":\"— / day\",\"weekAverage\":\"— / day\",\"history\":[]}"
   `"__TOGGL_WAYBAR_EXECUTABLE__" watch`)
 
 ; Eww #1451 can lose :visible updates while the drawer is closed. Non-animated
@@ -270,6 +271,17 @@
         :show-truncated false
         :text {entry.duration}))))
 
+(defwidget history-month-row [month]
+  (box :class "history-month-row ${month.availability}" :space-evenly false
+    (box :orientation "vertical" :space-evenly false :hexpand true
+      (label :class "history-month-label" :halign "start" :show-truncated false :text {month.label})
+      (label :class "history-days" :halign "start" :show-truncated false :text {month.days}))
+    (box :orientation "vertical" :space-evenly false
+      (label :class "history-hours" :halign "end" :show-truncated false :text {month.value})
+      (label :class "history-average" :halign "end" :show-truncated false :text {month.average})
+      (revealer :reveal {month.cue != ""} :transition "none"
+        (label :class "period-cue" :halign "end" :show-truncated false :text {month.cue})))))
+
 (defwidget glance-and-history []
   (box
     :class "glance-and-history"
@@ -280,7 +292,7 @@
         :class "today-toggle"
         :hexpand true
         :timeout "2s"
-        :onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true}"
+        :onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true} month_history_expanded=false"
         (box :class "today-toggle-content" :hexpand true :space-evenly false
           (box :hexpand true :orientation "vertical" :space-evenly false
             (label
@@ -288,17 +300,16 @@
               :halign "start"
               :show-truncated false
               :text "TODAY")
-            (box :class "today-value-row" :space-evenly false
-              (label
-                :class "glance-value today"
-                :halign "start"
-                :show-truncated false
-                :text {toggl_view.today})
-              (label
-                :class "entry-count"
-                :halign "start"
-                :show-truncated false
-                :text {toggl_view.todayEntryCountLabel})))
+            (label
+              :class "glance-value today"
+              :halign "start"
+              :show-truncated false
+              :text {toggl_view.today})
+            (label
+              :class "entry-count"
+              :halign "start"
+              :show-truncated false
+              :text {toggl_view.todayEntryCountLabel}))
           (label
             :class "chevron"
             :halign "end"
@@ -319,6 +330,9 @@
           :halign "start"
           :show-truncated false
           :text {toggl_view.week.value})
+        (label :class "period-average" :halign "start" :show-truncated false
+          :tooltip "Average per tracked day · completed entries"
+          :text {toggl_view.weekAverage})
         (revealer
           :reveal {toggl_view.week.cue != ""}
           :transition "none"
@@ -327,29 +341,42 @@
             :halign "start"
             :show-truncated false
             :text {toggl_view.week.cue})))
-      (box
+      (button
         :class "period-card month-card ${toggl_view.month.availability}"
-        :orientation "vertical"
-        :space-evenly false
         :width 172
-        (label
-          :class "glance-label"
-          :halign "start"
-          :show-truncated false
-          :text "THIS MONTH")
-        (label
-          :class "glance-value period"
-          :halign "start"
-          :show-truncated false
-          :text {toggl_view.month.value})
-        (revealer
-          :reveal {toggl_view.month.cue != ""}
-          :transition "none"
+        :timeout "2s"
+        :tooltip "Show the previous two completed months"
+        :onclick "${EWW_CMD} update month_history_expanded=${month_history_expanded ? false : true} today_expanded=false"
+        ; Same anatomy and disclosure chevron as Today, so the cards share a height.
+        (box :space-evenly false
+          (box :orientation "vertical" :space-evenly false :hexpand true
+            (label :class "glance-label" :halign "start" :show-truncated false :text "THIS MONTH")
+            (label :class "glance-value period" :halign "start" :show-truncated false :text {toggl_view.month.value})
+            (label :class "period-average" :halign "start" :show-truncated false
+              :tooltip "Average per tracked day · completed entries"
+              :text {toggl_view.monthAverage})
+            (revealer :reveal {toggl_view.month.cue != ""} :transition "none"
+              (label :class "period-cue" :halign "start" :show-truncated false :text {toggl_view.month.cue})))
           (label
-            :class "period-cue"
-            :halign "start"
+            :class "chevron"
+            :halign "end"
             :show-truncated false
-            :text {toggl_view.month.cue}))))
+            :text {month_history_expanded ? "⌃" : "⌄"}))))
+    (revealer
+      :reveal month_history_expanded
+      :transition "slidedown"
+      :duration "150ms"
+      (box :class "month-history" :orientation "vertical" :space-evenly false
+        (box :class "section-heading" :space-evenly false
+          (label :halign "start" :hexpand true :show-truncated false :text "PREVIOUS TWO MONTHS")
+          (label :class "resume-hint" :halign "end" :show-truncated false :text "Completed months"))
+        (revealer :reveal {arraylength(toggl_view.history) == 0} :transition "none"
+          (label :class "empty-presets" :halign "start" :show-truncated false :text "Waiting for history to sync…"))
+        (box :orientation "vertical" :space-evenly false
+          (for month in {toggl_view.history}
+            (history-month-row :month month)))
+        (label :class "history-note" :halign "start" :show-truncated false :wrap true
+          :text "Daily averages use days with tracked time, including weekends. Running timers are excluded.")))
     (revealer
       :reveal today_expanded
       :transition "slidedown"

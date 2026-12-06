@@ -12,6 +12,7 @@ import {
   chronologicalTodayEntries,
 } from "./control-snapshot.js";
 import { type DayWindow, dayWindowAt } from "./day-window.js";
+import { dailyAverage, MonthHistory } from "./month-history.js";
 import {
   advanceMonth,
   applyMonthEntry,
@@ -180,8 +181,10 @@ export class ClientCoordinator {
   private lastMonthAttemptAt: number | null = null;
   private lastToggleArrival: number | null = null;
   private monthRefreshRequested = true;
+  private confirmedStopId: string | null = null;
   private monthRevision = 0;
   private monthState: MonthState;
+  private readonly history: MonthHistory;
   private mutationActive = false;
   private mutationEpoch = 0;
   private mutationTail: Promise<void> = Promise.resolve();
@@ -206,6 +209,15 @@ export class ClientCoordinator {
     const now = this.now();
     this.state = options.initialState ?? createState(this.window(now).dayKey);
     this.monthState = options.initialMonthState ?? createMonthState(this.periodWindow(now));
+    this.history = new MonthHistory({
+      timezone: options.timezone,
+      now: () => this.now(),
+      fetchMonth: (window) => this.api.fetchMonth(window),
+      scheduler: options.requestScheduler,
+      allowsRequest: () => this.quotaAllowsRequest(),
+      recordQuota: (result) => this.recordQuota(result),
+      publish: () => this.commit(this.state),
+    });
   }
 
   snapshot(): ControlSnapshot {
@@ -239,7 +251,9 @@ export class ClientCoordinator {
       timezone: this.options.timezone,
       completedTodaySeconds: completedSeconds(this.state.entries),
       currentContributesToToday: this.state.currentContributesToToday,
+      history: this.history.snapshot(),
       month: {
+        ...this.periodAverage((start) => instantBelongsToMonth(start, monthWindow)),
         availability: this.monthState.availability,
         partial: this.monthState.partial,
         key: this.monthState.monthKey,
@@ -251,6 +265,7 @@ export class ClientCoordinator {
         synchronizedAt: this.monthState.synchronizedAt,
       },
       week: {
+        ...this.periodAverage((start) => instantBelongsToWeek(start, monthWindow)),
         availability: this.monthState.availability,
         partial: this.monthState.partial,
         key: monthWindow.weekKey,
@@ -341,6 +356,7 @@ export class ClientCoordinator {
   }
 
   applyRelay(message: RelayMessage): void {
+    this.history.applyRelay(message);
     const window = this.window(this.now());
     if (message.type === "snapshot") {
       const cursor = relayCursor(message);
@@ -560,6 +576,21 @@ export class ClientCoordinator {
     this.updateMonthState(reconciledMonth);
     this.commit(this.state);
     return "completed";
+  }
+
+  refreshHistory(): Promise<void> {
+    return this.history.refresh();
+  }
+
+  private periodAverage(includes: (start: string) => boolean) {
+    const average = dailyAverage(
+      [...this.monthState.entries.values()].filter((entry) => includes(entry.start)),
+      this.options.timezone,
+    );
+    return {
+      ...average,
+      averageDailySeconds: this.monthState.partial ? null : average.averageDailySeconds,
+    };
   }
 
   async drain(): Promise<void> {
@@ -824,6 +855,14 @@ export class ClientCoordinator {
     if (timerStateValue(this.state) !== timerStateValue(nextState)) {
       this.timerRevision += 1;
     }
+    // A timer that ends without a confirmed stop entry here (stopped elsewhere,
+    // found gone by a read) leaves its final duration unknown, so a previous
+    // month that cached it running needs its next read.
+    const endedId = this.state.current?.id;
+    if (endedId !== undefined && nextState.current?.id !== endedId) {
+      if (this.confirmedStopId !== endedId) this.history.markEntryChanged(endedId);
+      this.confirmedStopId = null;
+    }
     this.state = nextState;
     if (updates.confidence !== undefined) {
       this.confidence = updates.confidence;
@@ -948,6 +987,8 @@ export class ClientCoordinator {
       this.updateMonthState(
         applyMonthEntry(this.monthState, stopped.data, this.periodWindow(this.now())),
       );
+      this.history.applyConfirmedEntry(stopped.data);
+      this.confirmedStopId = stopped.data.id;
       const next = setPending(applyRichStopResult(this.state, stopped.data, window), null);
       this.confirmStoppedEntry(target.id, next);
       this.commit(next, {
