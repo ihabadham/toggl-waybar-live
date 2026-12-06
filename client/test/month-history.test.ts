@@ -152,6 +152,22 @@ describe("historical months", () => {
     expect(history.snapshot()[0]?.availability).toBe("stale");
   });
 
+  it("keeps a read ready when it already holds the ended timer's final duration", async () => {
+    const h = harness();
+    h.setResult({
+      ok: true,
+      data: [entry("8", "2026-11-30T20:00:00Z", 3_600)],
+      quota: { remaining: 50, resetsInSeconds: 600 },
+    });
+    const pending = h.history.refresh();
+    h.history.markEntryChanged("8");
+    await pending;
+    expect(h.history.snapshot()[0]).toMatchObject({
+      availability: "ready",
+      completedSeconds: 3_600,
+    });
+  });
+
   it("keeps history to two reads an hour across a month rollover", async () => {
     const h = harness();
     h.setNow("2026-11-30T21:30:00Z");

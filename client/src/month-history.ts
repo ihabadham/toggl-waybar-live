@@ -186,7 +186,10 @@ export class MonthHistory {
                 instantBelongsToMonth(change.entry.start, month.window));
             if (!month.partial) this.applyChange(month, change);
           }
-          replayed ||= (month.pendingEnded ?? []).some((id) => month.entries.has(id));
+          // Only a row still running lacks the duration of a timer that ended.
+          replayed ||= (month.pendingEnded ?? []).some(
+            (id) => month.entries.get(id)?.stop === null,
+          );
           // A capped list cannot take the edit, so its lower bound may no longer
           // hold; it shows as unsynchronized until the next read.
           month.availability = !replayed ? "ready" : month.partial ? "unavailable" : "stale";
