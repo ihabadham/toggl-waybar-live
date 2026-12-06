@@ -74,15 +74,30 @@ export function yesterdayProjection(
   current: YesterdayRunningEntry | null,
   projects: ProjectDetails = projectDetailsFrom([source.entries]),
 ): ControlYesterdayProjection {
+  // A timer confirmed running since yesterday is shown even before yesterday's
+  // completed entries have synchronized.
+  const currentContributes = current !== null && instantBelongsToDay(current.start, window);
+  const runningRow = (running: YesterdayRunningEntry): ControlTodayEntry => ({
+    id: running.id,
+    description: running.description,
+    projectId: running.projectId,
+    projectName: projects.name(running.projectId, running.projectName),
+    projectColor: projects.color(running.projectId, running.projectColor),
+    taskName: running.taskName,
+    start: running.start,
+    stop: null,
+    durationSeconds: null,
+  });
   if (source.availability === "unavailable") {
+    const entries = current !== null && currentContributes ? [runningRow(current)] : [];
     return {
       availability: "unavailable",
       partial: false,
       key: window.dayKey,
       completedSeconds: 0,
-      currentContributes: false,
-      entryCount: 0,
-      entries: [],
+      currentContributes,
+      entryCount: entries.length,
+      entries,
       entriesOmitted: 0,
       synchronizedAt: null,
     };
@@ -115,19 +130,8 @@ export function yesterdayProjection(
 
   // A timer started yesterday and still running belongs to yesterday, as in
   // Toggl's reports; its live duration is added by the drawer.
-  const currentContributes = current !== null && instantBelongsToDay(current.start, window);
   if (current !== null && currentContributes) {
-    rows.set(current.id, {
-      id: current.id,
-      description: current.description,
-      projectId: current.projectId,
-      projectName: projects.name(current.projectId, current.projectName),
-      projectColor: projects.color(current.projectId, current.projectColor),
-      taskName: current.taskName,
-      start: current.start,
-      stop: null,
-      durationSeconds: null,
-    });
+    rows.set(current.id, runningRow(current));
   }
 
   const ordered = [...rows.values()].sort((left, right) => {

@@ -237,7 +237,9 @@ function yesterdayView(
       ...periodView(undefined, 0),
       confirmedEmpty: false,
       entryCountLabel: "Waiting for sync",
-      entries: [],
+      entries: (yesterday?.entries ?? []).map((entry) =>
+        timelineRow(entry, currentElapsed, timeFormatter),
+      ),
       entriesOmittedLabel: "",
     };
   }

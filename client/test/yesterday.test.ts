@@ -226,6 +226,24 @@ describe("yesterday projection", () => {
     expect(projection.entries[0]).toMatchObject({ id: "60", stop: null });
   });
 
+  it("shows a timer running since yesterday before yesterday's entries synchronize", () => {
+    const projection = yesterdayProjection(window, unavailableYesterdaySource, {
+      id: "70",
+      description: "Late work",
+      projectId: null,
+      projectName: null,
+      projectColor: null,
+      taskName: null,
+      start: "2026-08-26T20:00:00Z",
+    });
+    expect(projection).toMatchObject({
+      availability: "unavailable",
+      currentContributes: true,
+      entryCount: 1,
+      entries: [{ id: "70", stop: null }],
+    });
+  });
+
   it("ignores a timer that started today", () => {
     const projection = yesterdayProjection(window, source([]), {
       id: "42",
