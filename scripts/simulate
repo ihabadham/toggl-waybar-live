@@ -19,6 +19,9 @@ const outsideDirectory = join(temporaryRoot, "outside-repository");
 await mkdir(outsideDirectory);
 
 let fakeApiReads = 0;
+// Reads of completed months, counted apart from the core reads the
+// assertions below budget; the daemon makes two after startup.
+let fakeHistoryReads = 0;
 let fakeApiWrites = 0;
 let currentEntry = null;
 let todayEntries = [];
@@ -32,6 +35,14 @@ function assert(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
+}
+
+// A history read lists a window that ended before now; Today and the current
+// period both end in the future.
+function isHistoryRead(url) {
+  if (!url?.startsWith("/api/v9/me/time_entries?")) return false;
+  const end = new URL(url, "http://fake").searchParams.get("end_date");
+  return end !== null && Date.parse(end) <= Date.now();
 }
 
 function apiCounts() {
@@ -179,7 +190,9 @@ function replaceTodayEntry(entry) {
 }
 
 async function handleFakeApi(request, response) {
-  if (request.method === "GET") {
+  if (request.method === "GET" && isHistoryRead(request.url)) {
+    fakeHistoryReads += 1;
+  } else if (request.method === "GET") {
     fakeApiReads += 1;
   } else if (request.method === "POST" || request.method === "PATCH") {
     fakeApiWrites += 1;
@@ -519,8 +532,10 @@ try {
       `${error instanceof Error ? error.message : "Daemon startup failed"}; exit=${daemon.exitCode}; stdout=${daemonStdout.trim()}; stderr=${daemonStderr.trim()}`,
     );
   }
-  // Startup reconciles the current entry, today's entries, and the current month.
+  // Startup reconciles the current entry, today's entries, and the current month,
+  // then reads the two previous months in the background.
   assert(fakeApiReads === 3, `Expected 3 startup Toggl reads, received ${fakeApiReads}`);
+  await waitFor("two previous-month reads", () => fakeHistoryReads === 2, 10_000);
   assert(fakeApiWrites === 0, `Startup made ${fakeApiWrites} unexpected Toggl writes`);
 
   firstRenderer = startRenderer(0);
@@ -798,6 +813,10 @@ try {
   assert(watcher.exitCode === null, "The socket watch exited early");
   const totals = apiCounts();
   assert(totals.reads === 6, `Expected exactly 6 Toggl reads, received ${totals.reads}`);
+  assert(
+    fakeHistoryReads === 2,
+    `Expected exactly 2 previous-month reads, received ${fakeHistoryReads}`,
+  );
   assert(totals.writes === 6, `Expected exactly 6 Toggl writes, received ${totals.writes}`);
   assert(totals.creates === 3, `Expected exactly 3 Toggl creates, received ${totals.creates}`);
   assert(totals.stops === 3, `Expected exactly 3 Toggl stops, received ${totals.stops}`);
@@ -806,6 +825,7 @@ try {
       ok: true,
       renderers: 2,
       fakeTogglReads: totals.reads,
+      fakeHistoryReads,
       fakeTogglWrites: totals.writes,
       createRequests: totals.creates,
       stopRequests: totals.stops,
