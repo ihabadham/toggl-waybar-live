@@ -153,8 +153,8 @@ production quota:
    and the repeated shortcut. Confirm Stop leaves it open and a successful
    preset resume closes it.
 4. While running, with every drawer section collapsed, confirm Quick Resume
-   remains visible but disabled, and that it folds away while a section is
-   open and returns when the section closes. Stop the
+   remains visible but disabled, that an opened section replaces it below the
+   cards without moving them, and that it returns when the section closes. Stop the
    timer, resume a selected row, and confirm its description and project/task
    context were preserved.
 5. Expand Today and verify the live total, entry count, newest-first ranges,

@@ -641,7 +641,7 @@ describe("Eww source assets", () => {
     const yuck = await readFile(join(repositoryDirectory, "eww", "eww.yuck"), "utf8");
     const controls = sourceSection(yuck, "(defwidget primary-controls", "(defwidget preset-row");
     const preset = sourceSection(yuck, "(defwidget preset-row", "(defwidget quick-resume");
-    const glance = sourceSection(yuck, "(defwidget glance-and-history", "(defwidget toggl-panel");
+    const glance = sourceSection(yuck, "(defwidget glance-cards", "(defwidget toggl-panel");
     const window = sourceSection(yuck, "(defwindow toggl-drawer");
 
     expect(yuck.match(/:onclick/g)).toHaveLength(7);
@@ -702,7 +702,7 @@ describe("Eww source assets", () => {
       "(defwidget today-entry-row",
     );
     const presetRow = sourceSection(yuck, "(defwidget preset-row", "(defwidget quick-resume");
-    const glance = sourceSection(yuck, "(defwidget glance-and-history", "(defwidget toggl-panel");
+    const glance = sourceSection(yuck, "(defwidget glance-cards", "(defwidget toggl-panel");
 
     expect(yuck).toContain("(defvar today_expanded false)");
     expect(current).toContain(':reveal {jq(toggl_view, ".current != null")}');
@@ -730,64 +730,72 @@ describe("Eww source assets", () => {
     const lowerScroll = sourceSection(yuck, "(defwidget lower-scroll", "(defwidget toggl-panel");
     const currentIndex = panel.indexOf("(current-summary)");
     const controlsIndex = panel.indexOf("(primary-controls)");
+    const cardsIndex = panel.indexOf("(glance-cards)");
     const lowerIndex = panel.indexOf("(lower-scroll");
     const scrollIndex = lowerScroll.indexOf("(scroll");
     const quickResumeIndex = lowerScroll.indexOf("(quick-resume)");
-    const glanceIndex = lowerScroll.indexOf("(glance-and-history)");
     expect([
       currentIndex,
       controlsIndex,
+      cardsIndex,
       lowerIndex,
       scrollIndex,
       quickResumeIndex,
-      glanceIndex,
     ]).not.toContain(-1);
     expect(currentIndex).toBeLessThan(controlsIndex);
-    expect(controlsIndex).toBeLessThan(lowerIndex);
+    expect(controlsIndex).toBeLessThan(cardsIndex);
+    expect(cardsIndex).toBeLessThan(lowerIndex);
     expect(scrollIndex).toBeLessThan(quickResumeIndex);
-    expect(quickResumeIndex).toBeLessThan(glanceIndex);
     expect(lowerScroll).toContain(":vscroll true");
     expect(lowerScroll).toContain(":hscroll false");
 
-    expect(glance).toContain(':class "today-toggle"');
+    expect(glance).toContain(`:class "today-toggle \${today_expanded ? 'open' : ''}"`);
     expect(glance).toContain(':text "TODAY"');
     expect(glance).toContain("toggl_view.todayEntryCountLabel");
-    expect(glance).toContain(":reveal today_expanded");
     expect(yuck).toContain("(defvar yesterday_expanded false)");
     expect(glance).toContain(
-      `:class "period-card yesterday-card \${toggl_view.yesterday.availability}"`,
+      `:class "period-card yesterday-card \${toggl_view.yesterday.availability} \${yesterday_expanded ? 'open' : ''}"`,
     );
     expect(glance).toContain(
       `:onclick "\${EWW_CMD} update yesterday_expanded=\${yesterday_expanded ? false : true} today_expanded=false month_history_expanded=false"`,
     );
-    expect(glance).toContain(":reveal yesterday_expanded");
     expect(glance).toContain("toggl_view.yesterday.entries");
     expect(glance).toContain("toggl_view.yesterday.entriesOmittedLabel");
     expect(glance.indexOf(':text "TODAY"')).toBeLessThan(glance.indexOf(':text "YESTERDAY"'));
     expect(glance.indexOf(':text "YESTERDAY"')).toBeLessThan(glance.indexOf(':text "THIS WEEK"'));
-    expect(glance).toContain(':transition "slidedown"');
-    expect(glance).toContain(':duration "150ms"');
     expect(glance).toContain(":reveal {toggl_view.todayEntryCount == 0}");
     expect(glance).toContain("toggl_view.todayEntries");
     expect(glance).toContain("toggl_view.todayEntriesOmittedLabel");
-    expect(glance).toContain(`:class "period-card month-card \${toggl_view.month.availability}"`);
+    expect(glance).toContain(
+      `:class "period-card month-card \${toggl_view.month.availability} \${month_history_expanded ? 'open' : ''}"`,
+    );
     expect(glance).toContain("toggl_view.month.value");
     expect(glance).toContain("toggl_view.month.cue");
   });
 
-  it("brings an opened section into view by folding Quick Resume and restarting the scroll", async () => {
+  it("pins the cards above a scroll area that shows Quick Resume or the open section", async () => {
     const yuck = await readFile(join(repositoryDirectory, "eww", "eww.yuck"), "utf8");
+    const cards = sourceSection(yuck, "(defwidget glance-cards", "(defwidget month-history-panel");
     const lowerScroll = sourceSection(yuck, "(defwidget lower-scroll", "(defwidget toggl-panel");
     const panel = sourceSection(yuck, "(defwidget toggl-panel", "(defwindow toggl-drawer");
 
-    // Quick Resume folds away above the cards while a section is open.
+    // The cards sit outside the scroll area, so opening or closing a section
+    // never moves them, and the open card is highlighted.
+    expect(panel).not.toContain("(scroll");
+    expect(lowerScroll).not.toContain("(glance-cards)");
+    expect(cards.match(/\? 'open' : ''/g)).toHaveLength(3);
+    // The area below shows exactly one of Quick Resume or the open section.
     expect(lowerScroll).toContain("(defwidget lower-scroll [section]");
-    expect(lowerScroll).toMatch(
-      /\(revealer\s+:reveal \{section == 0\}\s+:transition "slideup"\s+:duration "150ms"\s+\(quick-resume\)\)/,
-    );
-    expect(lowerScroll.indexOf("(quick-resume)")).toBeLessThan(
-      lowerScroll.indexOf("(glance-and-history)"),
-    );
+    for (const [section, widget] of [
+      [0, "quick-resume"],
+      [1, "today-panel"],
+      [2, "yesterday-panel"],
+      [3, "month-history-panel"],
+    ] as const) {
+      expect(lowerScroll).toContain(
+        `(revealer :reveal {section == ${section}} :transition "none" (${widget}))`,
+      );
+    }
     // Eww cannot set a scroll position, so the scroll area is rebuilt, and
     // starts at the top, whenever the open section changes, including a
     // direct switch from one section to another.
@@ -795,7 +803,6 @@ describe("Eww source assets", () => {
     expect(panel).toMatch(
       /:content \{today_expanded \? "\(lower-scroll :section 1\)"\s+: yesterday_expanded \? "\(lower-scroll :section 2\)"\s+: month_history_expanded \? "\(lower-scroll :section 3\)"\s+: "\(lower-scroll :section 0\)"\}/,
     );
-    expect(panel).not.toContain("(scroll");
   });
 
   it("keeps dynamic rows local and every user-provided label fully visible", async () => {
@@ -815,7 +822,7 @@ describe("Eww source assets", () => {
     const todayEntryRow = sourceSection(
       yuck,
       "(defwidget today-entry-row",
-      "(defwidget glance-and-history",
+      "(defwidget glance-cards",
     );
 
     expect(presetRow).toContain("[preset]");
