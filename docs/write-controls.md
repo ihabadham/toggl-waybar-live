@@ -30,8 +30,8 @@ and This Month cards, with up to eight Quick Resume rows scrolling below them.
 The cards work like tabs: selecting Today, Yesterday, or This Month shows that
 section in place of Quick Resume and highlights the card, and selecting it
 again brings Quick Resume back. The cards never scroll, so opening and closing
-a section takes no scrolling. Quick Resume remains visible but disabled while a
-timer is running. Stopping from the drawer keeps it open; choosing an activity
+a section takes no scrolling. With every section closed, Quick Resume remains
+visible but disabled while a timer is running. Stopping from the drawer keeps it open; choosing an activity
 while idle starts it and closes the drawer.
 
 Today starts collapsed each time the drawer opens. Its glance shows the live
