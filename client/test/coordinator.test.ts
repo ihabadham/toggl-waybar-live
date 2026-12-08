@@ -1430,6 +1430,49 @@ describe("client coordinator", () => {
     expect(fetchMonth).toHaveBeenCalledTimes(2);
   });
 
+  it("does not add a second read when the hourly read already started after midnight", async () => {
+    let clock = new Date("2026-08-26T20:00:00Z");
+    const fetchMonth = vi.fn(async () => success([]));
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock });
+    await instance.reconcile("full");
+
+    // Maintenance advances the calendar just before midnight, and its hourly
+    // read starts just after.
+    clock = new Date("2026-08-26T20:59:59Z");
+    instance.advanceCalendar();
+    clock = new Date("2026-08-26T21:00:30Z");
+    await instance.reconcile("full");
+    expect(fetchMonth).toHaveBeenCalledTimes(2);
+
+    clock = new Date("2026-08-26T21:10:30Z");
+    instance.advanceCalendar();
+    await instance.reconcile("full");
+    expect(fetchMonth).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a failed post-midnight read on the hourly pace", async () => {
+    let clock = new Date("2026-08-26T20:30:00Z");
+    const fetchMonth = vi
+      .fn<CoordinatorApi["fetchMonth"]>()
+      .mockResolvedValueOnce(success([]))
+      .mockResolvedValueOnce(failure())
+      .mockResolvedValue(success([]));
+    const instance = coordinator(api({ fetchMonth }), { now: () => clock });
+    await instance.reconcile("full");
+
+    clock = new Date("2026-08-26T21:05:00Z");
+    await instance.reconcile("full");
+    expect(fetchMonth).toHaveBeenCalledTimes(2);
+
+    clock = new Date("2026-08-26T21:15:00Z");
+    await instance.reconcile("full");
+    expect(fetchMonth).toHaveBeenCalledTimes(2);
+
+    clock = new Date("2026-08-26T22:05:00Z");
+    await instance.reconcile("full");
+    expect(fetchMonth).toHaveBeenCalledTimes(3);
+  });
+
   it("owes the new day's read when the daemon started shortly before midnight", async () => {
     let clock = new Date("2026-08-26T20:59:50Z");
     const fetchMonth = vi.fn(async () => success([]));

@@ -30,8 +30,9 @@ systemctl --user restart toggl-waybar-live.service
 The scheduled-maintenance worst case is 21 Toggl requests per hour: twelve from
 six full Today/current reconciliations, six disconnected current-only checks,
 one hourly current-period refresh, and two hourly historical-month reads. The
-hour after local midnight can add one more current-period read, which confirms
-yesterday's entries. That leaves at least eight requests below Toggl's
+hour after local midnight can add one more current-period read, which usually
+confirms yesterday's entries; on a month's first day, last month's history read
+may do that instead, within its own hourly limit. That leaves at least eight requests below Toggl's
 documented 30-request quota before user-triggered writes or conflict checks.
 The shared quota gate is stricter in practice: it stops background work when
 Toggl reports six or fewer requests remaining and honors the reset header.
