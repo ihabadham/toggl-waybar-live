@@ -137,7 +137,8 @@ latest watch snapshot. Ticking does not open another subscription, reread
 configuration, or call Toggl.
 
 The shared week/month history read is optional and runs at most hourly inside
-full reconciliation, after Today and current state succeed. Before its first
+full reconciliation, after Today and current state succeed, plus once after
+each local midnight so yesterday's entries are confirmed. Before its first
 success, the drawer shows an em dash. A later failure preserves the last value
 and marks it stale. A response reaching the 1,000-entry ceiling is treated as
 partial and displayed as a lower bound with `≥`; partial and stale cues can

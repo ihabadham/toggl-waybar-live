@@ -224,6 +224,11 @@ export class ClientCoordinator {
   private lastMonthAttemptAt: number | null = null;
   private lastToggleArrival: number | null = null;
   private monthRefreshRequested = true;
+  // The local day the calendar last advanced to, and whether the read owed
+  // for a new day has started. Yesterday stays stale until a read started
+  // after midnight, so each new day gets one month read past the hourly guard.
+  private calendarDayKey: string;
+  private dayChangeReadOwed = false;
   private confirmedStopId: string | null = null;
   // Timers that ended without a confirmed stop entry, so Yesterday does not
   // claim a complete day before a read returns their final rows.
@@ -256,6 +261,7 @@ export class ClientCoordinator {
     this.presets = mergePresets(options.initialPresets ?? []);
     const now = this.now();
     this.state = options.initialState ?? createState(this.window(now).dayKey);
+    this.calendarDayKey = this.window(now).dayKey;
     this.monthState = options.initialMonthState ?? createMonthState(this.periodWindow(now));
     this.history = new MonthHistory({
       timezone: options.timezone,
@@ -495,6 +501,11 @@ export class ClientCoordinator {
 
   advanceCalendar(): void {
     const now = this.now();
+    const dayKey = this.window(now).dayKey;
+    if (this.calendarDayKey !== dayKey) {
+      this.dayChangeReadOwed = true;
+    }
+    this.calendarDayKey = dayKey;
     const monthState = advanceMonth(this.monthState, this.periodWindow(now));
     if (monthState !== this.monthState) {
       this.monthRefreshRequested = true;
@@ -683,6 +694,8 @@ export class ClientCoordinator {
     const scheduledMonth = await this.options.requestScheduler.runBackground(
       () => {
         this.lastMonthAttemptAt = this.now().getTime();
+        // One attempt settles the new day's read; a failure retries hourly.
+        this.dayChangeReadOwed = false;
         return this.api.fetchMonth(monthWindow);
       },
       () =>
@@ -870,6 +883,9 @@ export class ClientCoordinator {
   }
 
   private monthRefreshDue(now: number): boolean {
+    if (this.dayChangeReadOwed) {
+      return true;
+    }
     if (this.lastMonthAttemptAt === null) {
       return this.monthRefreshRequested;
     }

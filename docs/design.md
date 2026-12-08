@@ -51,7 +51,9 @@ them has synchronized. A complete cache is preferred over one capped at the
 1,000-entry limit; when only a capped cache covers yesterday, no total is shown
 and the bar keeps today's total. Until a read taken after midnight covers the whole
 day, the drawer marks yesterday stale; the bar keeps showing the running total,
-which relay updates keep current.
+which relay updates keep current. Each new local day earns one current-period
+read ahead of the hourly limit, at the next full reconciliation, so that state
+normally clears within about ten minutes of midnight.
 
 The tooltip contains the untruncated description, project, start time, today's
 total, last synchronization time, and connection state. A stale running timer
