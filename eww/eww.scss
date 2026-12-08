@@ -205,7 +205,7 @@ window {
 }
 
 .lower-scroll {
-  margin-top: 15px;
+  margin-top: 12px;
 }
 
 .lower-content {
@@ -287,12 +287,8 @@ scrollbar slider:active {
   font-size: 11px;
 }
 
-.glance-and-history {
-  margin-top: 17px;
-}
-
 .glance {
-  margin-bottom: 8px;
+  margin-top: 17px;
 }
 
 .today-toggle,
@@ -429,6 +425,13 @@ scrollbar slider:active {
   background-color: rgba(185, 111, 136, 0.16);
 }
 
+// The open card marks which section fills the area below it.
+.today-toggle.open,
+.period-card.open {
+  border-color: rgba(213, 143, 171, 0.72);
+  background-color: rgba(185, 111, 136, 0.22);
+}
+
 .period-average {
   margin-top: 4px;
   color: $muted;
@@ -486,5 +489,5 @@ scrollbar slider:active {
 }
 
 .quick-resume {
-  margin-top: 16px;
+  margin-top: 4px;
 }

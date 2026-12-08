@@ -246,8 +246,8 @@ for action_first_fragment in \
   ':text "STATE UNAVAILABLE"' \
   ':text "QUICK RESUME"' \
   ':onclick "${EWW_CMD} update today_expanded=${today_expanded ? false : true} yesterday_expanded=false month_history_expanded=false"' \
-  ':reveal today_expanded' \
-  ':transition "slidedown"' \
+  ':content {today_expanded ? "(lower-scroll :section 1)"' \
+  '(revealer :reveal {section == 1} :transition "none" (today-panel))' \
   ':vscroll true' \
   '(for entry in {toggl_view.todayEntries}' \
   ':reveal {toggl_view.todayEntryCount == 0}' \

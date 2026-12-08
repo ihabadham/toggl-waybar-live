@@ -25,10 +25,14 @@ click. A keyboard invocation opens it on the currently focused output. Only
 one drawer is visible at a time.
 
 The drawer keeps its actions ahead of history: current activity and primary
-Stop or Resume Last control, up to eight Quick Resume rows, then Today, This
-Week, and This Month at a glance. Quick Resume remains visible but disabled
-while a timer is running. Stopping from the drawer keeps it open; choosing an
-activity while idle starts it and closes the drawer.
+Stop or Resume Last control, then a fixed row of Today, Yesterday, This Week,
+and This Month cards, with up to eight Quick Resume rows scrolling below them.
+The cards work like tabs: selecting Today, Yesterday, or This Month shows that
+section in place of Quick Resume and highlights the card, and selecting it
+again brings Quick Resume back. The cards never scroll, so opening and closing
+a section takes no scrolling. With every section closed, Quick Resume remains
+visible but disabled while a timer is running. Stopping from the drawer keeps it open; choosing an activity
+while idle starts it and closes the drawer.
 
 Today starts collapsed each time the drawer opens. Its glance shows the live
 total and entry count; selecting it reveals newest-first rows with description,
