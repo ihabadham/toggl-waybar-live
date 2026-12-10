@@ -873,7 +873,13 @@ export class ClientCoordinator {
     if (this.lastMonthAttemptAt === null) {
       return this.monthRefreshRequested;
     }
-    return now - this.lastMonthAttemptAt >= monthRefreshIntervalMilliseconds;
+    // Yesterday stays stale until a read started after midnight, so the first
+    // attempt of each local day skips the hourly guard; a failure retries hourly.
+    const dayStart = Date.parse(this.window(new Date(now)).start);
+    return (
+      this.lastMonthAttemptAt < dayStart ||
+      now - this.lastMonthAttemptAt >= monthRefreshIntervalMilliseconds
+    );
   }
 
   private monthResultRelevant(
